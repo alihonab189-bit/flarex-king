@@ -1,0 +1,209 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/reelzo_theme.dart';
+import '../../providers/auth_providers.dart';
+import '../../widgets/common.dart';
+import '../../widgets/gradient_button.dart';
+import '../settings/terms_screen.dart';
+import 'splash_screen.dart';
+
+/// Signup — name, username, email/password (photo & bio added in profile).
+class SignupScreen extends ConsumerStatefulWidget {
+  const SignupScreen({super.key});
+
+  @override
+  ConsumerState<SignupScreen> createState() => _SignupScreenState();
+}
+
+class _SignupScreenState extends ConsumerState<SignupScreen> {
+  final _name = TextEditingController();
+  final _username = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  bool _agree = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _username.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  bool get _valid =>
+      _name.text.trim().isNotEmpty &&
+      _username.text.trim().length >= 3 &&
+      _email.text.contains('@') &&
+      _password.text.length >= 6;
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(sessionProvider.notifier).signup(
+            name: _name.text.trim(),
+            username: _username.text.trim().toLowerCase(),
+            email: _email.text.trim(),
+            password: _password.text,
+          );
+      // signup() throws on invalid/taken usernames — AsyncValue.guard
+      // routes that into the session state, so read it back and surface
+      // the readable message in _error instead of navigating.
+      final st = ref.read(sessionProvider);
+      if (st.hasError) {
+        setState(() =>
+            _error = '${st.error}'.replaceFirst('Exception: ', ''));
+        return;
+      }
+      if (mounted) {
+        context.go('/home');
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content:
+                Text('Welcome to FLAREX! ✨ Set up your profile next')));
+      }
+    } catch (e) {
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const RzLogo(size: 56),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Create your account',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontFamily: ReelzoTheme.fontFamily,
+                        fontSize: 27,
+                        fontWeight: FontWeight.w900,
+                        color: RzColors.textPrimary,
+                        letterSpacing: -0.9),
+                  ),
+                  const SizedBox(height: 26),
+                  AppTextField(
+                    controller: _name,
+                    hint: 'Full name',
+                    prefix: Icons.person_outline_rounded,
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: _username,
+                    hint: 'Username (unique)',
+                    prefix: Icons.alternate_email_rounded,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: _email,
+                    hint: 'Email',
+                    prefix: Icons.mail_outline_rounded,
+                    keyboard: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: _password,
+                    hint: 'Password (min 6 chars)',
+                    prefix: Icons.lock_outline_rounded,
+                    obscure: true,
+                  ),
+                  const SizedBox(height: 14),
+                  GestureDetector(
+                    // The REAL reader — same document as Settings → Terms.
+                    onTap: () => openTermsReader(context),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Checkbox(
+                          value: _agree,
+                          onChanged: (v) => setState(() => _agree = v ?? false),
+                        ),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              text: 'I agree to the ',
+                              style: const TextStyle(
+                                  fontFamily: ReelzoTheme.fontFamily,
+                                  fontSize: 12,
+                                  color: RzColors.textSecondary),
+                              children: const [
+                                TextSpan(
+                                    text: 'Terms of Service',
+                                    style: TextStyle(
+                                        color: RzColors.accent,
+                                        fontWeight: FontWeight.w700)),
+                                TextSpan(text: ' and '),
+                                TextSpan(
+                                    text: 'Privacy Policy',
+                                    style: TextStyle(
+                                        color: RzColors.accent,
+                                        fontWeight: FontWeight.w700)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(_error!,
+                          style: const TextStyle(
+                              color: RzColors.danger, fontSize: 12.5)),
+                    ),
+                  const SizedBox(height: 16),
+                  GradientButton(
+                    label: 'Create account',
+                    loading: _busy,
+                    onPressed: _valid && _agree ? _submit : null,
+                  ),
+                  const SizedBox(height: 22),
+                  GestureDetector(
+                    onTap: () => context.go('/login'),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      children: const [
+                        Text('Already have an account? ',
+                            style: TextStyle(
+                                fontFamily: ReelzoTheme.fontFamily,
+                                fontSize: 13,
+                                color: RzColors.textSecondary)),
+                        Text('Log in',
+                            style: TextStyle(
+                                fontFamily: ReelzoTheme.fontFamily,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: RzColors.accent)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

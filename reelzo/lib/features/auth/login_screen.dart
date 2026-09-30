@@ -1,0 +1,404 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/reelzo_theme.dart';
+import '../../data/repositories/auth_repository.dart';
+import '../../providers/auth_providers.dart';
+import '../../widgets/common.dart';
+import '../../widgets/gradient_button.dart';
+import 'splash_screen.dart';
+import '../../core/router/app_router.dart';
+
+/// Login — Email/Password, Phone/OTP, Google & Apple OAuth.
+class LoginScreen extends ConsumerStatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _phone = TextEditingController();
+  final _otp = TextEditingController();
+  bool _usePhone = false;
+  bool _otpSent = false;
+  bool _busy = false;
+  String? _error;
+  String? _expectedOtp; // the generated verification code
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    _phone.dispose();
+    _otp.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final notifier = ref.read(sessionProvider.notifier);
+    try {
+      if (_usePhone) {
+        if (!_otpSent) {
+          if (_phone.text.trim().length < 8) {
+            throw 'Enter a valid phone number';
+          }
+          await Future.delayed(const Duration(milliseconds: 800));
+          // REAL verification code: generated, shown in a simulated SMS,
+          // and actually validated before login proceeds.
+          _expectedOtp =
+              (100000 + DateTime.now().microsecondsSinceEpoch % 900000)
+                  .toString();
+          setState(() => _otpSent = true);
+          if (mounted) {
+            await showDialog<void>(
+              context: context,
+              builder: (dctx) => AlertDialog(
+                backgroundColor: const Color(0xFF1D1A2E),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18)),
+                title: const Text('📩 Message — FLAREX',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800)),
+                content: Text(
+                    'Your FLAREX verification code is:\n\n$_expectedOtp',
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 14, height: 1.5)),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dctx),
+                      child: const Text('OK'))
+                ],
+              ),
+            );
+          }
+          return;
+        }
+        if (_otp.text.trim().length != 6) throw 'Enter the 6-digit OTP';
+        if (_otp.text.trim() != _expectedOtp) {
+          throw 'Incorrect code — check the message again';
+        }
+        await notifier.loginWithPhone(_phone.text.trim(), _otp.text.trim());
+      } else {
+        if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+          throw 'Fill in email and password';
+        }
+        await notifier.loginWithEmail(_email.text.trim(), _password.text);
+      }
+      // loginWithEmail throws on a wrong password — AsyncValue.guard
+      // stores that in the session state, so read it back and show the
+      // message instead of silently navigating with no user.
+      final st = ref.read(sessionProvider);
+      if (st.hasError) {
+        setState(() =>
+            _error = '${st.error}'.replaceFirst('Exception: ', ''));
+        return;
+      }
+      if (st.value == null) {
+        setState(() => _error = 'Could not sign in — try again');
+        return;
+      }
+      if (mounted) context.go('/home');
+    } catch (e) {
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _oauth(OAuthProvider p) async {
+    setState(() => _busy = true);
+    await ref.read(sessionProvider.notifier).loginWithOAuth(p);
+    if (mounted) context.go('/home');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const RzLogo(size: 64),
+                  const SizedBox(height: 20),
+                  ShaderMask(
+                    shaderCallback: (b) =>
+                        RzColors.brandTriGradient.createShader(b),
+                    child: const Text(
+                      'Welcome back',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontFamily: ReelzoTheme.fontFamily,
+                          fontSize: 30,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          letterSpacing: -1),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Log in to FLAREX to keep the vibes flowing',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontFamily: ReelzoTheme.fontFamily,
+                        fontSize: 13.5,
+                        color: RzColors.textSecondary),
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Method toggle
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: RzColors.surface,
+                      borderRadius: BorderRadius.circular(100),
+                      border: Border.all(color: RzColors.stroke),
+                    ),
+                    child: Row(
+                      children: [
+                        _MethodPill(
+                          label: 'Email',
+                          icon: Icons.alternate_email_rounded,
+                          active: !_usePhone,
+                          onTap: () => setState(() => _usePhone = false),
+                        ),
+                        _MethodPill(
+                          label: 'Phone',
+                          icon: Icons.phone_iphone_rounded,
+                          active: _usePhone,
+                          onTap: () => setState(() => _usePhone = true),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+
+                  if (_usePhone) ...[
+                    AppTextField(
+                      controller: _phone,
+                      hint: 'Phone number  ·  +91 98765 43210',
+                      prefix: Icons.phone_outlined,
+                      keyboard: TextInputType.phone,
+                    ),
+                    if (_otpSent) ...[
+                      const SizedBox(height: 12),
+                      AppTextField(
+                        controller: _otp,
+                        hint: '6-digit code from SMS',
+                        prefix: Icons.lock_outline_rounded,
+                        keyboard: TextInputType.number,
+                      ),
+                    ],
+                  ] else ...[
+                    AppTextField(
+                      controller: _email,
+                      hint: 'Email or username',
+                      prefix: Icons.alternate_email_rounded,
+                      keyboard: TextInputType.emailAddress,
+                    ),
+                    const SizedBox(height: 12),
+                    AppTextField(
+                      controller: _password,
+                      hint: 'Password',
+                      prefix: Icons.lock_outline_rounded,
+                      obscure: true,
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => snackbar(context,
+                            'Accounts on FLAREX live on this device — '
+                            'no password reset needed. Just keep the app '
+                            'installed. 🔐'),
+                        child: const Text('Forgot password?',
+                            style: TextStyle(
+                                fontFamily: ReelzoTheme.fontFamily,
+                                fontSize: 12.5,
+                                color: RzColors.accent)),
+                      ),
+                    ),
+                  ],
+
+                  if (_error != null) ...[
+                    const SizedBox(height: 6),
+                    Text(_error!,
+                        style: const TextStyle(
+                            color: RzColors.danger, fontSize: 12.5)),
+                  ],
+                  const SizedBox(height: 14),
+                  GradientButton(
+                    label: _usePhone && !_otpSent ? 'Send OTP' : 'Log in',
+                    loading: _busy,
+                    onPressed: _submit,
+                  ),
+                  const SizedBox(height: 22),
+
+                  Row(children: [
+                    const Expanded(child: Divider(color: RzColors.stroke)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Text('or continue with',
+                          style: TextStyle(
+                              fontFamily: ReelzoTheme.fontFamily,
+                              fontSize: 11.5,
+                              color: RzColors.textTertiary)),
+                    ),
+                    const Expanded(child: Divider(color: RzColors.stroke)),
+                  ]),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _OAuthButton(
+                          label: 'Google',
+                          icon: Icons.g_mobiledata_rounded,
+                          iconColor: const Color(0xFF60A5FA),
+                          onTap: () => _oauth(OAuthProvider.google),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _OAuthButton(
+                          label: 'Apple',
+                          icon: Icons.apple_rounded,
+                          iconColor: Colors.white,
+                          onTap: () => _oauth(OAuthProvider.apple),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 30),
+                  GestureDetector(
+                    onTap: () => context.go('/signup'),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      children: const [
+                        Text("Don't have an account? ",
+                            style: TextStyle(
+                                fontFamily: ReelzoTheme.fontFamily,
+                                fontSize: 13,
+                                color: RzColors.textSecondary)),
+                        Text('Sign up',
+                            style: TextStyle(
+                                fontFamily: ReelzoTheme.fontFamily,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: RzColors.accent)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MethodPill extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _MethodPill({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: RzTheme.fast,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: active ? RzColors.brandGradient : null,
+            borderRadius: BorderRadius.circular(100),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon,
+                  size: 17,
+                  color: active ? Colors.white : RzColors.textSecondary),
+              const SizedBox(width: 6),
+              Text(label,
+                  style: TextStyle(
+                      fontFamily: ReelzoTheme.fontFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: active ? Colors.white : RzColors.textSecondary)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OAuthButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  const _OAuthButton({
+    required this.label,
+    required this.icon,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: RzColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: RzColors.stroke),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 24, color: iconColor),
+            const SizedBox(width: 8),
+            Text(label,
+                style: const TextStyle(
+                    fontFamily: ReelzoTheme.fontFamily,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: RzColors.textPrimary)),
+          ],
+        ),
+      ),
+    );
+  }
+}

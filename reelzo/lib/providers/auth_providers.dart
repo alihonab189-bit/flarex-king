@@ -1,0 +1,111 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/demo/demo_data.dart';
+import '../data/repositories/auth_repository.dart';
+import '../data/repositories/content_repository.dart';
+import '../data/repositories/chat_repository.dart';
+import '../data/repositories/live_repository.dart';
+import '../data/repositories/notification_repository.dart';
+import '../models/user_model.dart';
+
+// ── Repository singletons ──────────────────────────────────────────────
+final authRepoProvider =
+    Provider<AuthRepository>((ref) => AuthRepositoryImpl(ref));
+final contentRepoProvider =
+    Provider<ContentRepository>((ref) => ContentRepositoryImpl(ref));
+final socialRepoProvider = Provider<SocialRepository>((ref) => SocialRepository(ref));
+final chatRepoProvider = Provider<ChatRepository>((ref) => ChatRepositoryImpl(ref));
+final liveRepoProvider = Provider<LiveRepository>((ref) => LiveRepository(ref));
+final notifRepoProvider =
+    Provider<NotificationRepository>((ref) => NotificationRepository(ref));
+final storiesRepoProvider = Provider<StoriesRepository>((ref) => StoriesRepository(ref));
+
+// ── Auth session ───────────────────────────────────────────────────────
+final sessionProvider =
+    AsyncNotifierProvider<SessionNotifier, RzUser?>(SessionNotifier.new);
+
+class SessionNotifier extends AsyncNotifier<RzUser?> {
+  @override
+  Future<RzUser?> build() async {
+    await DemoData.I.load();
+    return ref.read(authRepoProvider).restoreSession();
+  }
+
+  Future<void> loginWithEmail(String email, String password) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(
+        () => ref.read(authRepoProvider).loginWithEmail(email, password));
+  }
+
+  Future<void> loginWithPhone(String phone, String otp) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(
+        () => ref.read(authRepoProvider).loginWithPhone(phone, otp));
+  }
+
+  Future<void> loginWithOAuth(OAuthProvider provider) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(
+        () => ref.read(authRepoProvider).loginWithOAuth(provider));
+  }
+
+  Future<void> signup({
+    required String name,
+    required String username,
+    required String email,
+    required String password,
+  }) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() => ref.read(authRepoProvider).signup(
+          name: name,
+          username: username,
+          email: email,
+          password: password,
+        ));
+  }
+
+  Future<void> logout() async {
+    await ref.read(authRepoProvider).logout();
+    state = const AsyncData(null);
+  }
+
+  Future<void> switchAccount(String userId) async {
+    await ref.read(authRepoProvider).switchAccount(userId);
+    state = AsyncData(DemoData.I.userById(userId));
+  }
+
+  Future<void> setAccountType(AccountType t) async {
+    await ref.read(authRepoProvider).updateAccountType(t);
+    state = AsyncData(DemoData.I.me);
+  }
+
+  Future<void> setPrivate(bool v) async {
+    await ref.read(authRepoProvider).setPrivate(v);
+    state = AsyncData(DemoData.I.me);
+  }
+
+  RzUser? get user => state.valueOrNull;
+}
+
+/// Current user stream for UI.
+final meProvider = Provider<RzUser>((ref) {
+  final s = ref.watch(sessionProvider);
+  return s.valueOrNull ?? DemoData.I.me;
+});
+
+// ── Global bootstrap (loads demo data at splash) ───────────────────────
+final bootstrapProvider = FutureProvider<void>((ref) async {
+  await DemoData.I.load();
+  await ref.watch(sessionProvider.future);
+});
+
+/// Bumped on any dataset mutation that family lookups should react to
+/// (presence flips, follow edits). Watched by userByIdProvider.
+final usersVersionProvider = StateProvider<int>((ref) => 0);
+
+/// User lookup by id (reactive: rebuilds on dataset edits and on the
+/// realtime engine's presence ticks so online dots stay live).
+final userByIdProvider = Provider.family<RzUser, String>((ref, id) {
+  ref.watch(usersVersionProvider);
+  return DemoData.I.userById(id);
+});

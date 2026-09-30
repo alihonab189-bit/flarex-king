@@ -1,0 +1,167 @@
+{
+  "users": [
+    {"id": "u01", "username": "you.reelzo", "name": "You", "avatar": "assets/demo/avatars/user_01.png", "bio": "Reelzo demo account ✨\nLiving the creator life one reel at a time 🎬", "links": ["reelzo.app/you"], "pronouns": "they/them", "verified": true, "accountType": "creator", "followers": 128400, "following": 512, "postsCount": 24, "isOnline": true, "category": "Digital creator"},
+    {"id": "u02", "username": "aarav.creates", "name": "Aarav Mehta", "avatar": "assets/demo/avatars/user_02.png", "bio": "Cinematic edits & travel reels 🎥\nMumbai → the world", "links": ["linktr.ee/aarav"], "pronouns": "he/him", "verified": true, "accountType": "creator", "followers": 842000, "following": 302, "postsCount": 412, "isOnline": false, "category": "Filmmaker"},
+    {"id": "u03", "username": "zoya.paints", "name": "Zoya Khan", "avatar": "assets/demo/avatars/user_03.png", "bio": "Illustrator 🎨 turning chaos into color", "pronouns": "she/her", "verified": false, "accountType": "personal", "followers": 42300, "following": 890, "postsCount": 156, "isOnline": true, "category": ""},
+    {"id": "u04", "username": "kabir.beats", "name": "Kabir Singh", "avatar": "assets/demo/avatars/user_04.png", "bio": "Producer 🎧 | Lo-fi & synthwave\nNew EP out now", "links": ["kabirbeats.fm"], "pronouns": "he/him", "verified": true, "accountType": "business", "followers": 1250000, "following": 118, "postsCount": 640, "isOnline": false, "category": "Musician/Band"},
+    {"id": "u05", "username": "meera.eats", "name": "Meera Iyer", "avatar": "assets/demo/avatars/user_05.png", "bio": "Food stories from my little kitchen 🍜\nRecipes below 👇", "links": ["meeraskitchen.co"], "pronouns": "she/her", "verified": true, "accountType": "creator", "followers": 356000, "following": 640, "postsCount": 890, "isOnline": true, "category": "Chef"},
+    {"id": "u06", "username": "dev.codes", "name": "Dev Patel", "avatar": "assets/demo/avatars/user_06.png", "bio": "Flutter & AI dev 🤖 | Building in public", "links": ["github.com/dev"], "pronouns": "he/him", "verified": false, "accountType": "personal", "followers": 18900, "following": 421, "postsCount": 76, "isOnline": false, "category": ""},
+    {"id": "u07", "username": "sara.moves", "name": "Sara Ali", "avatar": "assets/demo/avatars/user_07.png", "bio": "Dancer 💃 | Choreographer\nDM for workshops", "pronouns": "she/her", "verified": true, "accountType": "creator", "followers": 675000, "following": 233, "postsCount": 345, "isOnline": true, "category": "Dancer"},
+    {"id": "u08", "username": "rohan.travels", "name": "Rohan Das", "avatar": "assets/demo/avatars/user_08.png", "bio": "38 countries 🌍 | Slow travel, fast reels", "pronouns": "he/him", "verified": false, "accountType": "personal", "followers": 88200, "following": 1200, "postsCount": 267, "isOnline": false, "category": ""},
+    {"id": "u09", "username": "nia.styles", "name": "Nia Verma", "avatar": "assets/demo/avatars/user_09.png", "bio": "Fashion & thrift flips 👗✨", "pronouns": "she/her", "verified": false, "accountType": "business", "followers": 154000, "following": 98, "postsCount": 512, "isOnline": true, "category": "Clothing (Brand)"},
+    {"id": "u10", "username": "arjun.lifts", "name": "Arjun Rao", "avatar": "assets/demo/avatars/user_10.png", "bio": "Coach 💪 Evidence-based fitness", "pronouns": "he/him", "verified": true, "accountType": "business", "followers": 298000, "following": 45, "postsCount": 720, "isOnline": false, "category": "Fitness Trainer"},
+    {"id": "u11", "username": "spam.guy.99", "name": "Follow 4 Follow", "avatar": "assets/demo/avatars/user_11.png", "bio": "follow me i follow back instantly!!!", "pronouns": "", "verified": false, "accountType": "personal", "followers": 12, "following": 8420, "postsCount": 3, "isOnline": false, "category": ""},
+    {"id": "u12", "username": "the.sketchgirl", "name": "Ishita Roy", "avatar": "assets/demo/avatars/user_12.png", "bio": "Sketchbook dump 🖊️ commissions open", "pronouns": "she/her", "verified": false, "accountType": "personal", "followers": 26700, "following": 310, "postsCount": 190, "isOnline": true, "category": ""}
+  ],
+
+  "posts": [
+    {"id": "p01", "userId": "u02", "media": [{"type": "image", "src": "assets/demo/posts/post_01.png", "aspect": 0.82}, {"type": "image", "src": "assets/demo/posts/post_02.png", "aspect": 0.82}, {"type": "image", "src": "assets/demo/posts/post_03.png", "aspect": 0.82}], "caption": "Golden hour in the mountains hit different this time 🏔️ Shot entirely on the new rig — swipe for the bts →", "hashtags": ["goldenhour", "cinematography", "mountains"], "mentions": ["kabir.beats"], "location": "Manali, Himachal Pradesh", "music": "Midnight Drive — Kabir", "likes": 48200, "comments": 812, "shares": 1240, "saves": 5300, "minutesAgo": 34},
+    {"id": "p02", "userId": "u03", "media": [{"type": "image", "src": "assets/demo/posts/post_04.png", "aspect": 1.0}], "caption": "Finished this piece after 3 weeks!! 'Neon Bloom' 🌸 What should I name her?", "hashtags": ["digitalart", "procreate"], "mentions": [], "location": "", "likes": 12400, "comments": 340, "shares": 210, "saves": 1800, "minutesAgo": 95},
+    {"id": "p03", "userId": "u05", "media": [{"type": "image", "src": "assets/demo/posts/post_05.png", "aspect": 0.8}, {"type": "image", "src": "assets/demo/posts/post_06.png", "aspect": 0.8}], "caption": "15-minute ramen that tastes like 15 hours 🍜 full recipe on the blog — the secret is the tare!", "hashtags": ["ramen", "quickrecipes", "foodie"], "mentions": [], "location": "Bandra West, Mumbai", "likes": 30200, "comments": 980, "shares": 3400, "saves": 12400, "minutesAgo": 150},
+    {"id": "p04", "userId": "u04", "media": [{"type": "image", "src": "assets/demo/posts/post_07.png", "aspect": 1.0}], "caption": "Studio session 03 — synthwave x sitar experiment 🎧🎧 who wants the full track?", "hashtags": ["synthwave", "studiosession"], "mentions": [], "location": "", "music": "Untitled 03 — Kabir (original)", "likes": 88900, "comments": 2100, "shares": 5400, "saves": 7800, "minutesAgo": 210, "collabUserId": "u07"},
+    {"id": "p05", "userId": "u07", "media": [{"type": "image", "src": "assets/demo/posts/post_08.png", "aspect": 0.8}], "caption": "New choreo drop!! 💃 Tutorial coming this weekend — tag someone who needs to learn this", "hashtags": ["dance", "choreography", "trending"], "mentions": ["aarav.creates"], "location": "Delhi, India", "likes": 156000, "comments": 3400, "shares": 8900, "saves": 6700, "minutesAgo": 300},
+    {"id": "p06", "userId": "u06", "media": [{"type": "image", "src": "assets/demo/posts/post_09.png", "aspect": 1.0}], "caption": "Shipped my first Flutter app today after 6 months of nights & weekends 🚀 Ask me anything in the comments!", "hashtags": ["flutter", "buildinpublic", "indiedev"], "mentions": [], "location": "", "likes": 4300, "comments": 190, "shares": 120, "saves": 890, "minutesAgo": 420},
+    {"id": "p07", "userId": "u09", "media": [{"type": "image", "src": "assets/demo/posts/post_10.png", "aspect": 0.8}, {"type": "image", "src": "assets/demo/posts/post_11.png", "aspect": 0.8}, {"type": "image", "src": "assets/demo/posts/post_12.png", "aspect": 0.8}, {"type": "image", "src": "assets/demo/posts/post_13.png", "aspect": 0.8}], "caption": "Thrift flip ep.12 — ₹400 kurta → runway co-ord set 👗 which look is your favorite? 1-4?", "hashtags": ["thriftflip", "upcycle", "fashion"], "mentions": [], "location": "", "likes": 42100, "comments": 1200, "shares": 900, "saves": 8800, "minutesAgo": 510},
+    {"id": "p08", "userId": "u08", "media": [{"type": "image", "src": "assets/demo/posts/post_14.png", "aspect": 0.82}], "caption": "35 hours of trains later… the Himalayas from my window 🚞 No filter needed, honestly", "hashtags": ["slowtravel", "trains", "himalayas"], "mentions": [], "location": "Ghum Railway Station", "likes": 18900, "comments": 420, "shares": 300, "saves": 2100, "minutesAgo": 620},
+    {"id": "p09", "userId": "u10", "media": [{"type": "image", "src": "assets/demo/posts/post_15.png", "aspect": 1.0}], "caption": "Stop doing crunches. Start doing these 3 moves for actual core strength 💪 save this one", "hashtags": ["fitness", "corestrength", "evidencebased"], "mentions": [], "location": "", "likes": 67000, "comments": 890, "shares": 4300, "saves": 21000, "minutesAgo": 800},
+    {"id": "p10", "userId": "u01", "media": [{"type": "image", "src": "assets/demo/posts/post_16.png", "aspect": 1.0}], "caption": "Behind the scenes of the Reelzo launch shoot 🎬 this app is my baby — link in bio!", "hashtags": ["reelzo", "launch", "bts"], "mentions": ["aarav.creates"], "location": "Mumbai, India", "likes": 12400, "comments": 340, "shares": 210, "saves": 1200, "minutesAgo": 1100, "pinned": true},
+    {"id": "p11", "userId": "u12", "media": [{"type": "image", "src": "assets/demo/posts/post_17.png", "aspect": 0.8}], "caption": "Inktober day 9 — 'the city remembers' 🖊️", "hashtags": ["inktober", "sketchbook"], "mentions": [], "location": "", "likes": 8600, "comments": 210, "shares": 90, "saves": 1100, "minutesAgo": 1400},
+    {"id": "p12", "userId": "u02", "media": [{"type": "image", "src": "assets/demo/posts/post_18.png", "aspect": 0.8}], "caption": "Cafe hopping with the crew ☕ shot for @zoya.paints birthday week!", "hashtags": ["cafehopping"], "mentions": ["zoya.paints"], "location": "Kala Ghoda, Fort", "likes": 22400, "comments": 480, "shares": 260, "saves": 1500, "minutesAgo": 1700},
+    {"id": "p13", "userId": "u01", "media": [{"type": "image", "src": "assets/demo/posts/post_19.png", "aspect": 1.0}, {"type": "image", "src": "assets/demo/posts/post_20.png", "aspect": 1.0}], "caption": "New profile, who dis? Testing the collab feature — go follow @meera.eats for the recipe side of things 🍜", "hashtags": ["reelzo", "collab"], "mentions": ["meera.eats"], "location": "", "likes": 9800, "comments": 220, "shares": 140, "saves": 670, "minutesAgo": 2600},
+    {"id": "p14", "userId": "u05", "media": [{"type": "image", "src": "assets/demo/posts/post_21.png", "aspect": 0.8}], "caption": "Sunday market haul → 5 meals for the week, all under ₹800 🥬 meal plan in stories!", "hashtags": ["mealprep", "marketfinds"], "mentions": [], "location": "Crawford Market", "likes": 15600, "comments": 390, "shares": 480, "saves": 5400, "minutesAgo": 3100},
+    {"id": "p15", "userId": "u07", "media": [{"type": "image", "src": "assets/demo/posts/post_22.png", "aspect": 0.8}], "caption": "Stage lights > everything 💜 thank you Delhi for 3 sold out workshops!", "hashtags": ["danceworkshop"], "mentions": [], "location": "Delhi, India", "likes": 98000, "comments": 2400, "shares": 1900, "saves": 3400, "minutesAgo": 3800},
+    {"id": "p16", "userId": "u04", "media": [{"type": "image", "src": "assets/demo/posts/post_23.png", "aspect": 1.0}], "caption": "EP OUT NOW — 'Neon Monsoon' 🌧️⚡ 6 tracks, one year of work. Link in bio, turn it up.", "hashtags": ["newmusic", "ep", "neonmonsoon"], "mentions": [], "location": "", "music": "Neon Monsoon — Kabir", "likes": 230000, "comments": 5600, "shares": 34000, "saves": 12000, "minutesAgo": 4300},
+    {"id": "p17", "userId": "u06", "media": [{"type": "image", "src": "assets/demo/posts/post_24.png", "aspect": 1.0}], "caption": "Terminal > GUI, fight me 😤 (jk use whatever ships faster)", "hashtags": ["devlife"], "mentions": [], "location": "", "likes": 2100, "comments": 340, "shares": 60, "saves": 120, "minutesAgo": 4900, "commentsDisabled": false},
+    {"id": "p18", "userId": "u09", "media": [{"type": "image", "src": "assets/demo/posts/post_25.png", "aspect": 0.8}], "caption": "Drop 03 live at 6pm today ⏰ only 50 pieces — set your reminders!", "hashtags": ["drop", "smallbatch"], "mentions": [], "location": "", "likes": 28900, "comments": 890, "shares": 1200, "saves": 4300, "minutesAgo": 5600},
+    {"id": "p19", "userId": "u03", "media": [{"type": "image", "src": "assets/demo/posts/post_26.png", "aspect": 1.0}], "caption": "Sketchbook tour part 4 — the blue era 💙", "hashtags": ["sketchbook"], "mentions": [], "location": "", "likes": 9800, "comments": 190, "shares": 80, "saves": 940, "minutesAgo": 6300, "hideLikeCount": false},
+    {"id": "p20", "userId": "u08", "media": [{"type": "image", "src": "assets/demo/posts/post_27.png", "aspect": 0.82}, {"type": "image", "src": "assets/demo/posts/post_28.png", "aspect": 0.82}], "caption": "Sunrise at 14,000ft. Totally worth the frostbite 🥶 Kedarkantha summit push recap →", "hashtags": ["trekking", "kedarkantha", "sunrise"], "mentions": [], "location": "Kedarkantha Summit", "likes": 31200, "comments": 720, "shares": 640, "saves": 3800, "minutesAgo": 7200}
+  ],
+
+  "reels": [
+    {"id": "r01", "userId": "u07", "cover": "assets/demo/reels/reel_01.png", "caption": "POV: your bestie learns the trending step in 10 mins 💃 #dance #trending", "hashtags": ["dance", "trending", "tutorial"], "audio": {"name": "Trending Step (Remix)", "artist": "kabir.beats", "original": false}, "likes": 890000, "comments": 12400, "shares": 45000, "saves": 120000, "views": 12400000, "location": "Mumbai, India"},
+    {"id": "r02", "userId": "u02", "cover": "assets/demo/reels/reel_02.png", "caption": "Shot this entire reel on a ₹15,000 phone 📱 gear doesn't matter, story does ✨ #cinematography", "hashtags": ["cinematography", "phonecamera"], "audio": {"name": "Midnight Drive", "artist": "kabir.beats", "original": false}, "likes": 450000, "comments": 8900, "shares": 21000, "saves": 88000, "views": 8900000, "location": "Manali, Himachal Pradesh"},
+    {"id": "r03", "userId": "u05", "cover": "assets/demo/reels/reel_03.png", "caption": "1-min garlic naan 🧄🔥 no oven, no yeast — save it now, thank me later #foodie #recipes", "hashtags": ["foodie", "recipes", "naan"], "audio": {"name": "Original audio", "artist": "meera.eats", "original": true}, "likes": 620000, "comments": 9800, "shares": 88000, "saves": 340000, "views": 15000000},
+    {"id": "r04", "userId": "u04", "cover": "assets/demo/reels/reel_04.png", "caption": "Making a beat from street sounds 🎧 part 3 — the auto-rickshaw horns are the hi-hats #musicproduction", "hashtags": ["musicproduction", "beatmaking"], "audio": {"name": "Street Symphony", "artist": "kabir.beats", "original": true}, "likes": 780000, "comments": 11200, "shares": 34000, "saves": 96000, "views": 18200000, "collabUserId": "u02"},
+    {"id": "r05", "userId": "u10", "cover": "assets/demo/reels/reel_05.png", "caption": "Fix your posture in 30 seconds (do this daily) 💪 #fitness #posture", "hashtags": ["fitness", "posture"], "audio": {"name": "Original audio", "artist": "arjun.lifts", "original": true}, "likes": 340000, "comments": 4400, "shares": 67000, "saves": 280000, "views": 21000000},
+    {"id": "r06", "userId": "u12", "cover": "assets/demo/reels/reel_06.png", "caption": "Drawing YOUR comments — part 12 🖊️ drop yours below! #art #sketch", "hashtags": ["art", "sketch", "series"], "audio": {"name": "Lo-fi Sketch Session", "artist": "kabir.beats", "original": false}, "likes": 120000, "comments": 8800, "shares": 4200, "saves": 21000, "views": 3400000},
+    {"id": "r07", "userId": "u09", "cover": "assets/demo/reels/reel_07.png", "caption": "3 ways to style one white shirt 👔✨ which one are you? #fashion #styling", "hashtags": ["fashion", "styling"], "audio": {"name": "Runway Rush", "artist": "zoya.paints", "original": false}, "likes": 230000, "comments": 3400, "shares": 12000, "saves": 67000, "views": 7600000},
+    {"id": "r08", "userId": "u08", "cover": "assets/demo/reels/reel_08.png", "caption": "The most beautiful train route in India? This one. 🚞 7 days, 3 trains, 1 backpack #slowtravel", "hashtags": ["slowtravel", "trains", "india"], "audio": {"name": "Original audio", "artist": "rohan.travels", "original": true}, "likes": 190000, "comments": 2300, "shares": 9800, "saves": 45000, "views": 5600000, "location": "Nilgiri Mountain Railway"},
+    {"id": "r09", "userId": "u01", "cover": "assets/demo/reels/reel_09.png", "caption": "Welcome to Reelzo 🎬 the app that's about to change your feed forever. Here's the tour! #reelzo #launch", "hashtags": ["reelzo", "launch"], "audio": {"name": "Original audio", "artist": "you.reelzo", "original": true}, "likes": 45000, "comments": 1200, "shares": 3400, "saves": 8900, "views": 890000, "collabUserId": "u02"},
+    {"id": "r10", "userId": "u03", "cover": "assets/demo/reels/reel_10.png", "caption": "Painting my wall like my art 🎨 result in part 2! #wallart #artist", "hashtags": ["wallart", "artist"], "audio": {"name": "Color Splash", "artist": "the.sketchgirl", "original": true}, "likes": 88000, "comments": 1900, "shares": 3400, "saves": 12000, "views": 2300000, "isRemix": true}
+  ],
+
+  "stories": [
+    {"userId": "u02", "allSeen": false, "items": [
+      {"id": "s01", "type": "photo", "media": "assets/demo/posts/post_01.png", "minutesAgo": 20, "stickers": [{"type": "countdown", "question": "New video drops in…", "options": []}]},
+      {"id": "s02", "type": "text", "text": "editing till 4am again 😴🎬", "color": "violet", "minutesAgo": 45, "music": "Lo-fi Nights — Kabir"},
+      {"id": "s03", "type": "photo", "media": "assets/demo/posts/post_02.png", "minutesAgo": 90, "stickers": [{"type": "poll", "question": "Which grade for the final cut?", "options": ["Warm & moody", "Cool & clean"], "votes": {"Warm & moody": 8420, "Cool & clean": 6210}}]}
+    ]},
+    {"userId": "u05", "allSeen": false, "items": [
+      {"id": "s04", "type": "photo", "media": "assets/demo/posts/post_05.png", "minutesAgo": 30, "stickers": [{"type": "emojiSlider", "question": "How hungry are you rn?", "emoji": "🍜", "sliderValue": 87}]},
+      {"id": "s05", "type": "photo", "media": "assets/demo/posts/post_06.png", "minutesAgo": 120, "stickers": [{"type": "quiz", "question": "What's the secret to great ramen?", "options": ["More salt", "The tare", "Longer boil", " MSG"], "votes": {"The tare": 6600}}]}
+    ]},
+    {"userId": "u07", "allSeen": false, "items": [
+      {"id": "s06", "type": "photo", "media": "assets/demo/posts/post_08.png", "minutesAgo": 15, "stickers": [{"type": "mention", "mention": "kabir.beats"}, {"type": "location", "location": "Delhi, India"}]},
+      {"id": "s07", "type": "photo", "media": "assets/demo/posts/post_22.png", "minutesAgo": 200, "stickers": [{"type": "link", "link": "workshop-signup.reelzo.app"}]}
+    ]},
+    {"userId": "u04", "allSeen": true, "items": [
+      {"id": "s08", "type": "photo", "media": "assets/demo/posts/post_07.png", "minutesAgo": 300, "stickers": [{"type": "question", "question": "Ask me anything about producing 🎧"}]}
+    ]},
+    {"userId": "u03", "allSeen": true, "items": [
+      {"id": "s09", "type": "text", "text": "new sketchbook who dis ✏️", "color": "pink", "minutesAgo": 400}
+    ]},
+    {"userId": "u09", "allSeen": false, "items": [
+      {"id": "s10", "type": "photo", "media": "assets/demo/posts/post_10.png", "minutesAgo": 60, "stickers": [{"type": "addYours", "question": "Add yours: your best thrift find!"}]},
+      {"id": "s11", "type": "photo", "media": "assets/demo/posts/post_11.png", "minutesAgo": 70, "stickers": [{"type": "gif", "question": "omg yass"}]}
+    ]},
+    {"userId": "u10", "allSeen": true, "closeFriendsOnly": true, "items": [
+      {"id": "s12", "type": "photo", "media": "assets/demo/posts/post_15.png", "minutesAgo": 90, "stickers": []}
+    ]}
+  ],
+
+  "highlights": [
+    {"id": "h01", "userId": "u01", "title": "Reelzo", "cover": "assets/demo/highlights/hl_01.png"},
+    {"id": "h02", "userId": "u01", "title": "Travel", "cover": "assets/demo/highlights/hl_02.png"},
+    {"id": "h03", "userId": "u01", "title": "Setup", "cover": "assets/demo/highlights/hl_03.png"},
+    {"id": "h04", "userId": "u01", "title": "Q&A", "cover": "assets/demo/highlights/hl_04.png"},
+    {"id": "h05", "userId": "u02", "title": "BTS", "cover": "assets/demo/highlights/hl_05.png"},
+    {"id": "h06", "userId": "u05", "title": "Recipes", "cover": "assets/demo/highlights/hl_06.png"}
+  ],
+
+  "conversations": [
+    {"id": "cv01", "participantIds": ["u01", "u02"], "theme": "aurora", "pinned": true, "messages": [
+      {"id": "m01", "senderId": "u02", "type": "text", "text": "yo the launch looks insane!! 🔥", "minutesAgo": 240, "status": "read"},
+      {"id": "m02", "senderId": "u01", "type": "text", "text": "thanks bro!! your bts reel is pinned on the home feed rn 👀", "minutesAgo": 235, "status": "read"},
+      {"id": "m03", "senderId": "u02", "type": "image", "text": "", "media": "assets/demo/posts/post_03.png", "minutesAgo": 180, "status": "read", "reactions": ["🔥", "😍"]},
+      {"id": "m04", "senderId": "u02", "type": "text", "text": "shot this yesterday, thoughts for the cover?", "minutesAgo": 180, "status": "read", "replyToId": "m03"},
+      {"id": "m05", "senderId": "u01", "type": "voice", "text": "", "voiceSecs": 14, "minutesAgo": 120, "status": "read"},
+      {"id": "m06", "senderId": "u02", "type": "text", "text": "perfect, using it! also — collab on the next reel? 👀", "minutesAgo": 15, "status": "delivered", "reactions": ["💯"]}
+    ]},
+    {"id": "cv02", "participantIds": ["u01", "u05"], "theme": "bloom", "messages": [
+      {"id": "m07", "senderId": "u05", "type": "text", "text": "sent you the full ramen recipe doc 🍜", "minutesAgo": 400, "status": "read"},
+      {"id": "m08", "senderId": "u01", "type": "text", "text": "omg thank you!! trying it tonight", "minutesAgo": 380, "status": "read"},
+      {"id": "m09", "senderId": "u05", "type": "text", "text": "film it. that's an order 😌", "minutesAgo": 375, "status": "read", "reactions": ["😂"]}
+    ]},
+    {"id": "cv03", "participantIds": ["u01", "u07", "u02"], "isGroup": true, "groupName": "Launch Squad 🚀", "theme": "midnight", "messages": [
+      {"id": "m10", "senderId": "u07", "type": "text", "text": "party at mine after the launch??", "minutesAgo": 1300, "status": "read"},
+      {"id": "m11", "senderId": "u02", "type": "text", "text": "I'm bringing the speaker setup 🎵", "minutesAgo": 1290, "status": "read"},
+      {"id": "m12", "senderId": "u01", "type": "text", "text": "deal 🎉 also does anyone have the final logo files?", "minutesAgo": 1280, "status": "read"},
+      {"id": "m13", "senderId": "u07", "type": "text", "text": "sent them in the mail group!", "minutesAgo": 1275, "status": "read", "pinned": true},
+      {"id": "m14", "senderId": "u02", "type": "sticker", "text": "", "minutesAgo": 900, "status": "read"}
+    ]},
+    {"id": "cv04", "participantIds": ["u01", "u04"], "theme": "sunset", "messages": [
+      {"id": "m15", "senderId": "u04", "type": "text", "text": "yo — can I use 3 secs of your launch reel in the EP visualizer? will credit 💜", "minutesAgo": 2600, "status": "read"},
+      {"id": "m16", "senderId": "u01", "type": "text", "text": "of course man, go for it!", "minutesAgo": 2550, "status": "read", "editedText": "of course man, go for it! (edited)"}
+    ]},
+    {"id": "cv05", "participantIds": ["u01", "u06"], "theme": "aurora", "disappearing": true, "messages": [
+      {"id": "m17", "senderId": "u06", "type": "text", "text": "quick q — which riverpod version are you on?", "minutesAgo": 5000, "status": "read"},
+      {"id": "m18", "senderId": "u01", "type": "text", "text": "2.x — notifiers, no codegen. DMs disappearing after 24h btw", "minutesAgo": 4990, "status": "read"}
+    ]},
+    {"id": "cv06", "participantIds": ["u01", "u11"], "isRequest": true, "messages": [
+      {"id": "m19", "senderId": "u11", "type": "text", "text": "hey!! follow me i follow back 😊😊😊 check my page for free followers", "minutesAgo": 200, "status": "delivered"}
+    ]},
+    {"id": "cv07", "participantIds": ["u01", "u12"], "isRequest": true, "messages": [
+      {"id": "m20", "senderId": "u12", "type": "text", "text": "hi! love the app — would you be open to a collab illustration for the story templates? 🖊️", "minutesAgo": 600, "status": "delivered"}
+    ]}
+  ],
+
+  "lives": [
+    {"id": "lv01", "hostId": "u04", "title": "Neon Monsoon — LIVE listening party 🎧", "category": "Music", "thumbnail": "assets/demo/live/live_01.png", "viewers": 18420, "guestIds": ["u02"], "comments": [
+      {"userId": "u03", "text": "track 3 is unreal 🔥", "isHost": false},
+      {"userId": "u04", "text": "welcome everyone!! EP drops in 20 mins ⚡", "isHost": true},
+      {"userId": "u07", "text": "the visuals omg 😍", "isHost": false}
+    ]},
+    {"id": "lv02", "hostId": "u05", "title": "Cooking LIVE: 3 dishes, 30 mins 🍳", "category": "Food", "thumbnail": "assets/demo/live/live_02.png", "viewers": 8640, "comments": [
+      {"userId": "u02", "text": "chef meera in the house 👨‍🍳", "isHost": false},
+      {"userId": "u05", "text": "today: poha, upma & the famous 1-min naan!", "isHost": true}
+    ]},
+    {"id": "lv03", "hostId": "u07", "title": "Dance workshop Q&A 💃 ask me anything", "category": "Chat", "thumbnail": "assets/demo/live/live_03.png", "viewers": 12300, "comments": []},
+    {"id": "lv04", "hostId": "u10", "title": "Sunday morning mobility flow 🧘", "category": "Fitness", "thumbnail": "assets/demo/live/live_04.png", "viewers": 4300, "comments": []},
+    {"id": "lv05", "hostId": "u06", "title": "Building a Flutter app LIVE — day 12 🚀", "category": "Tech", "thumbnail": "assets/demo/live/live_05.png", "viewers": 2150, "guestIds": ["u01"], "comments": []},
+    {"id": "lv06", "hostId": "u09", "title": "Thrift haul unboxing & styling 👗", "category": "Fashion", "thumbnail": "assets/demo/live/live_06.png", "viewers": 6700, "comments": [], "replayAvailable": true, "live": false},
+    {"id": "lv07", "hostId": "u02", "title": "Golden hour shoot — POV behind the scenes 📷", "category": "Photography", "thumbnail": "assets/demo/live/live_07.png", "viewers": 9800, "comments": [], "replayAvailable": true, "live": false},
+    {"id": "lv08", "hostId": "u03", "title": "Paint with me — cozy Sunday stream 🎨", "category": "Art", "thumbnail": "assets/demo/live/live_08.png", "viewers": 3400, "comments": []}
+  ],
+
+  "notifications": [
+    {"id": "n01", "type": "like", "actorId": "u07", "targetPreview": "assets/demo/posts/post_16.png", "minutesAgo": 5},
+    {"id": "n02", "type": "followRequest", "actorId": "u12", "minutesAgo": 12},
+    {"id": "n03", "type": "comment", "actorId": "u05", "targetPreview": "assets/demo/posts/post_19.png", "text": "this is so clean 😍", "minutesAgo": 25},
+    {"id": "n04", "type": "live", "actorId": "u04", "text": "Neon Monsoon listening party", "minutesAgo": 30},
+    {"id": "n05", "type": "mention", "actorId": "u02", "targetPreview": "assets/demo/posts/post_01.png", "text": "shot with @you.reelzo — collab of the year", "minutesAgo": 80},
+    {"id": "n06", "type": "follow", "actorId": "u06", "minutesAgo": 120},
+    {"id": "n07", "type": "message", "actorId": "u02", "text": "also — collab on the next reel? 👀", "minutesAgo": 15},
+    {"id": "n08", "type": "reelInteraction", "actorId": "u03", "targetPreview": "assets/demo/reels/reel_09.png", "minutesAgo": 200},
+    {"id": "n09", "type": "storyInteraction", "actorId": "u09", "text": "reacted 🔥 to your story", "minutesAgo": 260},
+    {"id": "n10", "type": "follow", "actorId": "u09", "minutesAgo": 300},
+    {"id": "n11", "type": "tag", "actorId": "u08", "targetPreview": "assets/demo/posts/post_27.png", "minutesAgo": 420},
+    {"id": "n12", "type": "reply", "actorId": "u10", "targetPreview": "assets/demo/posts/post_10.png", "text": "saving this for my morning routine 💪", "minutesAgo": 500},
+    {"id": "n13", "type": "loginAlert", "actorId": "u01", "text": "New login from Chrome · Windows · Bengaluru", "minutesAgo": 1500, "read": true},
+    {"id": "n14", "type": "follow", "actorId": "u04", "minutesAgo": 2000, "read": true},
+    {"id": "n15", "type": "like", "actorId": "u12", "targetPreview": "assets/demo/reels/reel_09.png", "minutesAgo": 2400, "read": true}
+  ],
+
+  "trendingTags": ["#reelzo", "#dancechallenge", "#thriftflip", "#foodie", "#cinematography", "#fitness", "#sketchbook", "#slowtravel", "#beatmaking", "#buildinpublic"],
+  "trendingAudio": ["Trending Step (Remix) — kabir.beats", "Midnight Drive — kabir.beats", "Original audio — meera.eats", "Runway Rush — zoya.paints", "Neon Monsoon — kabir.beats", "Color Splash — the.sketchgirl"],
+  "suggestedSearches": ["reel launch ideas", "1-min naan recipe", "posture fix", "thrift flip", "flutter tutorial", "kedarkantha trek"]
+}
