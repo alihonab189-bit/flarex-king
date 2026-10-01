@@ -627,7 +627,7 @@ class _PostComposerState extends ConsumerState<_PostComposer> {
     }
 
     final post = ref.read(contentRepoProvider).createPost(
-          caption: caption.isEmpty ? '✨ New on FLAREX' : caption,
+          caption: caption.isEmpty ? '✨ New on FLAREX KING' : caption,
           media: media,
           location: _location.text.trim(),
           music: _musicCtl.text.trim().isEmpty ? null : _musicCtl.text.trim(),

@@ -17,7 +17,7 @@ import '../../models/message_model.dart';
 import '../../widgets/app_avatar.dart';
 import '../../widgets/rz_media.dart';
 
-/// Marketplace — buy & sell within FLAREX. Category filter, listing grid,
+/// Marketplace — buy & sell within FLAREX KING. Category filter, listing grid,
 /// item detail sheet with seller card, safe-payment tips and a sell form.
 final marketVersionProvider = StateProvider<int>((ref) => 0);
 

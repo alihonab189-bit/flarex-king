@@ -87,7 +87,7 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
           const SizedBox(height: 8),
           const Text(
             'Verified badges help people confirm the authenticity of notable '
-            'accounts. Requests are reviewed against the FLAREX Terms — '
+            'accounts. Requests are reviewed against the FLAREX KING Terms — '
             'choose the category that fits you best.',
             style: TextStyle(
                 fontSize: 12.5,

@@ -154,7 +154,7 @@ class SettingsHubScreen extends ConsumerWidget {
           _NavTile(
               icon: Icons.info_outline_rounded,
               label: 'Version',
-              sub: 'FLAREX 2.8.0 (19)',
+              sub: 'FLAREX KING 2.8.1 (20)',
               onTap: () => context.push('/settings/about')),
 
           _Group('Login'),
@@ -251,8 +251,8 @@ class SettingsHubScreen extends ConsumerWidget {
     try {
       final me = ref.read(meProvider);
       final data = {
-        'app': 'FLAREX',
-        'version': '2.8.0 (19)',
+        'app': 'FLAREX KING',
+        'version': '2.8.1 (20)',
         'exportedAt': DateTime.now().toIso8601String(),
         'user': {
           'id': me.id,
@@ -280,7 +280,7 @@ class SettingsHubScreen extends ConsumerWidget {
       await file
           .writeAsString(const JsonEncoder.withIndent('  ').convert(data));
       await Share.shareXFiles([XFile(file.path)],
-          text: 'My FLAREX data export');
+          text: 'My FLAREX KING data export');
     } catch (_) {
       if (context.mounted) {
         snackbar(context, 'Could not build the export file', error: true);

@@ -14,8 +14,8 @@ import 'terms_screen.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String _version = '2.8.0';
-  static const String _build = '19';
+  static const String _version = '2.8.1';
+  static const String _build = '20';
 
   Future<void> _openWebsite(BuildContext context) async {
     final uri = Uri.parse('https://flarex.app');
@@ -42,7 +42,7 @@ class AboutScreen extends StatelessWidget {
           mode: LaunchMode.externalApplication);
       if (!ok) throw 'not launched';
     } catch (_) {
-      await Share.share('Rate FLAREX ⭐ https://flarex.app');
+      await Share.share('Rate FLAREX KING ⭐ https://flarex.app');
     }
   }
 
@@ -75,18 +75,18 @@ class AboutScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 ShaderMask(
-                  shaderCallback: (b) => RzColors.brandTriGradient
-                      .createShader(Rect.fromLTWH(0, 0, 180, 40)),
-                  child: const Text('FLAREX',
+                  shaderCallback: (b) =>
+                      RzColors.brandTriGradient.createShader(b),
+                  child: const Text('FLAREX KING',
                       style: TextStyle(
                           fontFamily: ReelzoTheme.fontFamily,
-                          fontSize: 26,
+                          fontSize: 21,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: 4,
+                          letterSpacing: 2,
                           color: Colors.white)),
                 ),
                 const SizedBox(height: 4),
-                Text('FLAREX v$_version ($_build) · Flutter',
+                Text('FLAREX KING v$_version ($_build) · Flutter',
                     style: TextStyle(
                         fontSize: 12,
                         color: RzColors.textSecondary)),
@@ -95,7 +95,7 @@ class AboutScreen extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           const Text(
-            'FLAREX is a full-featured social universe — feed, reels, stories, real-time chat with voice & video calls, live streams, audio rooms, marketplace, events and creator tools. Built dark, fast and made for creators.',
+            'FLAREX KING is a full-featured social universe — feed, reels, stories, real-time chat with voice & video calls, live streams, audio rooms, marketplace, events and creator tools. Built dark, fast and made for creators.',
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontFamily: ReelzoTheme.fontFamily,
@@ -124,7 +124,7 @@ class AboutScreen extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             leading:
                 const Icon(Icons.favorite_outline_rounded, color: RzColors.accent),
-            title: const Text('Rate FLAREX on Play Store'),
+            title: const Text('Rate FLAREX KING on Play Store'),
             subtitle: const Text('Opens the store — or shares the link'),
             onTap: () => _rateApp(context),
           ),
@@ -132,7 +132,7 @@ class AboutScreen extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             leading:
                 const Icon(Icons.copyright_rounded, color: RzColors.accent),
-            title: const Text('© FLAREX Labs — made with 💜'),
+            title: const Text('© FLAREX KING Labs — made with 💜'),
             subtitle: const Text('Tap to read the Terms & Privacy Policy'),
             onTap: () => openTermsReader(context),
           ),

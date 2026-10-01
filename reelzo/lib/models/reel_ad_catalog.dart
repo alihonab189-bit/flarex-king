@@ -58,7 +58,7 @@ class ReelAdCatalog {
     _AdSpec(
       brand: 'GLOW Beauty',
       headline: 'Festive glow collection is here ✨',
-      sub: 'Flat 40% off for FLAREX users — code FLAREX40',
+      sub: 'Flat 40% off for FLAREX KING users — code FLAREX KING40',
       cta: 'Try Now',
       emoji: '💄',
       link: 'https://play.google.com/store/search?q=beauty%20shopping&c=apps',
@@ -104,7 +104,7 @@ class ReelAdCatalog {
       cover: '', // creative is drawn — no image asset needed
       caption: _captions[k % _creatives.length],
       hashtags: const ['ad'],
-      audio: const AudioTrack(name: 'Promoted Sound', artist: 'FLAREX Ads'),
+      audio: const AudioTrack(name: 'Promoted Sound', artist: 'FLAREX KING Ads'),
       likes: s.starts,
       comments: 0,
       shares: s.starts ~/ 7,

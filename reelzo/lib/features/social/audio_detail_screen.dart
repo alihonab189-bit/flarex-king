@@ -25,7 +25,7 @@ void openAudioDetailScreen(BuildContext context, {required Reel reel}) {
 }
 
 /// AUDIO DETAIL — the page behind the reels spinning disc / audio name.
-/// Shows the sound's name + artist, a REAL preview (bundled FLAREX tracks
+/// Shows the sound's name + artist, a REAL preview (bundled FLAREX KING tracks
 /// play their actual audio), a "Use this audio" entry into the music
 /// picker that lands ON the matched track, and a grid of every reel using
 /// this exact sound.
@@ -76,7 +76,7 @@ class _AudioDetailScreenState extends ConsumerState<AudioDetailScreen> {
     super.dispose();
   }
 
-  /// REAL preview of the bundled FLAREX track (AssetSource takes the path
+  /// REAL preview of the bundled FLAREX KING track (AssetSource takes the path
   /// WITHOUT the 'assets/' prefix — exactly what MusicTrack.asset holds).
   /// Focus-free, consistent with every other attached-track player.
   Future<void> _togglePreview() async {
@@ -236,7 +236,7 @@ class _AudioDetailScreenState extends ConsumerState<AudioDetailScreen> {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: Text(
               t != null
-                  ? 'Every FLAREX track plays for real — hit Use to attach it to your next post, reel or story.'
+                  ? 'Every FLAREX KING track plays for real — hit Use to attach it to your next post, reel or story.'
                   : 'Opens the music picker — upload your own audio there to attach a real file.',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 10.5, color: RzColors.textTertiary),

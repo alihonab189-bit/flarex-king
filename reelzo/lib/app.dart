@@ -22,7 +22,7 @@ class ReelzoApp extends ConsumerWidget {
     ref.watch(realtimeEngineProvider);
 
     return MaterialApp.router(
-      title: 'FLAREX',
+      title: 'FLAREX KING',
       debugShowCheckedModeBanner: false,
       theme: ReelzoTheme.light,
       darkTheme: ReelzoTheme.dark,

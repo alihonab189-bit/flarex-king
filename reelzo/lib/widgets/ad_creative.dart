@@ -6,7 +6,7 @@ import '../core/theme/reelzo_theme.dart';
 import '../core/router/app_router.dart';
 
 /// ── SPONSORED PLACEMENTS — shared ad kit ───────────────────────────────
-/// One visual language for EVERY ad surface in FLAREX (reels feed, home
+/// One visual language for EVERY ad surface in FLAREX KING (reels feed, home
 /// feed, stories tray + viewer, live discover). Drawn creatives — no
 /// image assets, no network, animated like real content.
 ///
@@ -78,7 +78,7 @@ void showAdInfoSheet(
             ]),
             const SizedBox(height: 12),
             Text(
-              'This is a paid placement from $brand. FLAREX shows a small '
+              'This is a paid placement from $brand. FLAREX KING shows a small '
               'number of sponsored $placement between organic ones to keep '
               'the app free. Ads never read your private messages or chats.',
               style: TextStyle(

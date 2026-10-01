@@ -10,13 +10,13 @@ import 'rz_toast.dart';
 /// No payment SDK, no backend: checkout builds a standard UPI intent
 /// (`upi://pay?…`) and hands it to the device, so the user pays inside the
 /// REAL app they already trust — Google Pay, PhonePe, Paytm, Navi, BHIM.
-/// FLAREX never sees or stores bank/card details; the UPI app handles
+/// FLAREX KING never sees or stores bank/card details; the UPI app handles
 /// everything (amount, PIN, confirmation).
 ///
 /// Flow:
 ///   1. pay()          → optional [Pay to] sheet asks for the payer's UPI
 ///                       ID once (persisted in SharedPreferences) → the
-///                       device's UPI chooser opens over FLAREX.
+///                       device's UPI chooser opens over FLAREX KING.
 ///   2. User pays (or cancels) in their UPI app and comes back.
 ///   3. confirmPaid()  → "Paid via UPI?" sheet; on confirm the CALLER runs
 ///                       the real activation path (plan purchase / coin
@@ -70,14 +70,14 @@ class RzUpi {
       if (vpa == null || !_isValidVpa(vpa)) return false; // cancelled
       await saveUpiId(vpa);
     }
-    // upi://pay?pa=<vpa>&pn=FLAREX&am=99.00&cu=INR&tn=<note>
+    // upi://pay?pa=<vpa>&pn=FLAREX KING&am=99.00&cu=INR&tn=<note>
     // Uri.queryParameters URL-encodes every value (including the note).
     final uri = Uri(
       scheme: 'upi',
       host: 'pay',
       queryParameters: {
         'pa': vpa.trim(),
-        'pn': 'FLAREX',
+        'pn': 'FLAREX KING',
         'am': amountInRupees.toStringAsFixed(2),
         'cu': 'INR',
         'tn': note,
@@ -208,7 +208,7 @@ class RzUpi {
                 const SizedBox(height: 6),
                 const Text(
                   'Enter the UPI ID you want to pay from (like '
-                  'yourname@okhdfcbank). It stays on this device — FLAREX '
+                  'yourname@okhdfcbank). It stays on this device — FLAREX KING '
                   'never sees your UPI PIN, bank or card details.',
                   style: TextStyle(
                       fontSize: 11.5,

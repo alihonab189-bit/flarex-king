@@ -67,7 +67,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         context.go('/home');
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content:
-                Text('Welcome to FLAREX! ✨ Set up your profile next')));
+                Text('Welcome to FLAREX KING! ✨ Set up your profile next')));
       }
     } catch (e) {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));

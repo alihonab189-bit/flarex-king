@@ -721,7 +721,7 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
   }
 
   /// Coin top-up — REAL UPI checkout: pick a pack + your UPI app → the
-  /// device's UPI chooser opens; after the user confirms back in FLAREX,
+  /// device's UPI chooser opens; after the user confirms back in FLAREX KING,
   /// coins land in coinsProvider (ledger + persisted balance) and a
   /// receipt is appended to payment history.
   void _topUpSheet(BuildContext sheetCtx) {
@@ -857,7 +857,7 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
                             // app chooser (GPay/PhonePe/Paytm/Navi…).
                             final launched = await RzUpi.pay(
                               amountInRupees: price,
-                              note: 'FLAREX coins $pack',
+                              note: 'FLAREX KING coins $pack',
                               context: ctx,
                             );
                             if (!launched) {

@@ -69,7 +69,7 @@ class HelpSupportScreen extends StatelessWidget {
           'price, description and Sold status from My listings. Host an '
           'event with a name and venue; your followers receive the invite '
           'in their notification tray. Fundraiser donations go to the '
-          'organization in full — FLAREX takes no cut.',
+          'organization in full — FLAREX KING takes no cut.',
     ),
     (
       Icons.shield_outlined,
@@ -191,7 +191,7 @@ class HelpSupportScreen extends StatelessWidget {
             );
           }),
           ListTile(
-            onTap: () => _sendEmail('FLAREX%20Support'),
+            onTap: () => _sendEmail('FLAREX KING%20Support'),
             leading: const Icon(Icons.mail_outline_rounded,
                 color: RzColors.accent),
             title: const Text('Email support'),
@@ -200,7 +200,7 @@ class HelpSupportScreen extends StatelessWidget {
                 color: RzColors.textTertiary),
           ),
           ListTile(
-            onTap: () => _sendEmail('FLAREX%20Problem%20Report'),
+            onTap: () => _sendEmail('FLAREX KING%20Problem%20Report'),
             leading:
                 const Icon(Icons.bug_report_outlined, color: RzColors.accent),
             title: const Text('Report a problem'),
@@ -219,7 +219,7 @@ class HelpSupportScreen extends StatelessWidget {
             onTap: () => context.push('/settings/about'),
             leading:
                 const Icon(Icons.info_outline_rounded, color: RzColors.accent),
-            title: const Text('About FLAREX'),
+            title: const Text('About FLAREX KING'),
             trailing: const Icon(Icons.chevron_right_rounded,
                 color: RzColors.textTertiary),
           ),

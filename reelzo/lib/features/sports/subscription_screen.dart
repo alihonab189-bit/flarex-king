@@ -8,9 +8,9 @@ import '../../providers/subscription_providers.dart';
 import '../../core/router/app_router.dart';
 import '../../core/utils/rz_upi.dart';
 
-/// FLAREX Sports subscription — plans + REAL UPI deep-link checkout:
+/// FLAREX KING Sports subscription — plans + REAL UPI deep-link checkout:
 /// Pay opens the device's UPI chooser (GPay, PhonePe, Paytm, Navi…), the
-/// user pays inside their own UPI app, then confirms back in FLAREX →
+/// user pays inside their own UPI app, then confirms back in FLAREX KING →
 /// plan activated & persisted.
 class SubscriptionScreen extends ConsumerStatefulWidget {
   const SubscriptionScreen({super.key});
@@ -35,7 +35,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     ),
     (
       PlanTier.pro,
-      'FLAREX Pro',
+      'FLAREX KING Pro',
       '₹99',
       'Every match LIVE · zero ads · HD · monthly',
       Icons.workspace_premium_outlined
@@ -63,7 +63,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       setState(() => _statusText = 'Opening your UPI app…');
       final launched = await RzUpi.pay(
         amountInRupees: amount,
-        note: 'FLAREX $planName',
+        note: 'FLAREX KING $planName',
         context: context,
       );
       if (!mounted) return;

@@ -235,7 +235,7 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
       final match = tracks.where((t) => music.contains(t.title)).firstOrNull;
       path = match?.path;
     }
-    // Fail FAST on a vanished device file; bundled FLAREX tracks
+    // Fail FAST on a vanished device file; bundled FLAREX KING tracks
     // ('asset:...') ship inside the APK — they can't vanish.
     final isBundled = path != null && path.startsWith('asset:');
     if (path == null || (!isBundled && !File(path).existsSync())) {
@@ -1119,7 +1119,7 @@ class _TextStoryBackdrop extends StatelessWidget {
 
 // ── Interactive stickers ─────────────────────────────────────────────
 
-/// Resolve a mention sticker's username to a REAL FLAREX user and open
+/// Resolve a mention sticker's username to a REAL FLAREX KING user and open
 /// their profile; unknown names get an honest snackbar, never a dead tap.
 void _openMention(BuildContext context, String mention) {
   final uname = mention.replaceAll('@', '').trim().toLowerCase();
@@ -1129,7 +1129,7 @@ void _openMention(BuildContext context, String mention) {
       return;
     }
   }
-  snackbar(context, 'No FLAREX user named "@${mention.replaceAll('@', '')}"');
+  snackbar(context, 'No FLAREX KING user named "@${mention.replaceAll('@', '')}"');
 }
 
 class _StickerView extends StatelessWidget {

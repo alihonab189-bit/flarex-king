@@ -39,7 +39,7 @@ class ExploreScreen extends ConsumerWidget {
                 Icon(Icons.search_rounded,
                     size: 19, color: RzColors.textTertiary),
                 SizedBox(width: 9),
-                Text('Search FLAREX',
+                Text('Search FLAREX KING',
                     style: TextStyle(
                         fontFamily: ReelzoTheme.fontFamily,
                         fontSize: 13.5,

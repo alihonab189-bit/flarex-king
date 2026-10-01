@@ -289,7 +289,7 @@ class _DiscoverView extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w700)),
-              subtitle: const Text('Trending on FLAREX',
+              subtitle: const Text('Trending on FLAREX KING',
                   style: TextStyle(fontSize: 11)),
               trailing: const Icon(Icons.playlist_add_rounded,
                   color: RzColors.textTertiary),

@@ -137,7 +137,7 @@ class QrScreen extends ConsumerWidget {
                   label: 'Share',
                   onTap: () async {
                     await Share.share(
-                        '👤 Follow @${me.username} on FLAREX! https://flarex.app/u/${me.username}');
+                        '👤 Follow @${me.username} on FLAREX KING! https://flarex.app/u/${me.username}');
                   },
                 ),
               ],

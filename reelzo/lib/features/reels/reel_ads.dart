@@ -290,7 +290,7 @@ class _SponsoredReelPageState extends State<SponsoredReelPage> {
                     Icon(Icons.music_note_rounded,
                         size: 14, color: Colors.white),
                     SizedBox(width: 5),
-                    Text('Promoted audio · FLAREX Ads',
+                    Text('Promoted audio · FLAREX KING Ads',
                         style: TextStyle(color: Colors.white, fontSize: 12)),
                   ],
                 ),

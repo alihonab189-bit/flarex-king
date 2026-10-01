@@ -224,13 +224,13 @@ final hiddenWordsProvider = StateProvider<List<String>>(
 /// REAL login activity — only the actual device session of this install.
 final loginActivityProvider = Provider<List<Map<String, String>>>((ref) => [
       {
-        'device': 'This device · FLAREX Android',
+        'device': 'This device · FLAREX KING Android',
         'location': 'This device',
         'time': 'Active now',
       },
     ]);
 
-/// FLAREX coins — REAL persisted balance (gifts deduct, top-ups add).
+/// FLAREX KING coins — REAL persisted balance (gifts deduct, top-ups add).
 final coinsProvider =
     NotifierProvider<CoinsNotifier, int>(CoinsNotifier.new);
 

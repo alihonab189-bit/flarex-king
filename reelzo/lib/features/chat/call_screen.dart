@@ -17,7 +17,7 @@ import '../../core/utils/rz_toast.dart';
 import '../../providers/auth_providers.dart';
 import '../../widgets/app_avatar.dart';
 
-/// FLAREX Call — an honest on-device call session. RINGING loops the
+/// FLAREX KING Call — an honest on-device call session. RINGING loops the
 /// bundled ringback tone; CONNECTED starts a real elapsed clock, opens the
 /// microphone for real (mute = capture stops/resumes) and, on video calls,
 /// shows the REAL front-camera preview. Ending persists a call-history
@@ -363,7 +363,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                                 letterSpacing: -0.5)),
                         const SizedBox(height: 6),
                         Text(
-                          _connected ? _clock : 'FLAREX Call',
+                          _connected ? _clock : 'FLAREX KING Call',
                           style: TextStyle(
                               fontFamily: ReelzoTheme.fontFamily,
                               fontSize: 13.5,

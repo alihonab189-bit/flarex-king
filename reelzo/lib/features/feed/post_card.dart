@@ -1171,7 +1171,7 @@ class _MusicChipState extends State<_MusicChip> {
     if (_starting) return;
     _starting = true;
     // Fail FAST on a vanished file — no silent prepare-timeout window
-    // where the post shows neither track nor clip audio. Bundled FLAREX
+    // where the post shows neither track nor clip audio. Bundled FLAREX KING
     // tracks ('asset:...') ship inside the APK — they can't vanish.
     final isBundled = widget.audioPath!.startsWith('asset:');
     if (!isBundled && !File(widget.audioPath!).existsSync()) {

@@ -162,7 +162,7 @@ class _HashtagScreenState extends ConsumerState<HashtagScreen> {
                       const SizedBox(width: 10),
                       GestureDetector(
                         onTap: () => Share.share(
-                            'Explore #${widget.tag} on FLAREX! https://flarex.app/t/${widget.tag}'),
+                            'Explore #${widget.tag} on FLAREX KING! https://flarex.app/t/${widget.tag}'),
                         child: Container(
                           height: 38,
                           width: 38,

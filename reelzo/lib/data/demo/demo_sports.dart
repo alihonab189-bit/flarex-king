@@ -2,7 +2,7 @@ import '../../models/sports_model.dart';
 
 /// Seed sports schedule — IPL cricket, football (EPL/ISL/La Liga),
 /// Pro Kabaddi, Hockey. LIVE matches stream the demo broadcast feed;
-/// premium matches need a FLAREX Pro/Season plan, free matches are
+/// premium matches need a FLAREX KING Pro/Season plan, free matches are
 /// ad-supported. Scores tick live via sports_providers.
 const _vid1 =
     'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4';

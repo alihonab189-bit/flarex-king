@@ -134,7 +134,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
                   fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
           const Text(
-              'FLAREX needs camera & microphone access to record reels,\nstories and go live. Grant it to continue.',
+              'FLAREX KING needs camera & microphone access to record reels,\nstories and go live. Grant it to continue.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.5)),
           const SizedBox(height: 24),

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// FLAREX Sports subscription — Free (ad-supported) / Pro ₹99 per month /
+/// FLAREX KING Sports subscription — Free (ad-supported) / Pro ₹99 per month /
 /// Season Pass ₹499 for 3 months. Purchases open the REAL UPI/payment-app
 /// intent (Paytm, Google Pay, Navi, UPI, Card) and the user attests the
 /// payment; the activation persists locally, so the plan survives restarts.
@@ -56,7 +56,7 @@ class SubscriptionState {
 
   String get planLabel => switch (tier) {
         PlanTier.free => 'Free plan',
-        PlanTier.pro => 'FLAREX Pro',
+        PlanTier.pro => 'FLAREX KING Pro',
         PlanTier.season => 'Season Pass',
       };
 

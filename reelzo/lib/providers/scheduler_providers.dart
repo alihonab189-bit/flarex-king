@@ -24,7 +24,7 @@ import 'stories_providers.dart';
 ///  • cancel()      → removes the row.
 ///  • add()         → used by the scheduling sheet (and future composers).
 ///
-/// Auto-publish runs while FLAREX is open: the Scheduled screen calls
+/// Auto-publish runs while FLAREX KING is open: the Scheduled screen calls
 /// publishDue() on open + every 30s while alive, and the provider runs one
 /// deferred check when it is first built (mirrors the coins/pauseFeeds
 /// lazy-restore pattern — main.dart stays untouched).
@@ -178,7 +178,7 @@ class SchedulerNotifier extends Notifier<List<ScheduledPost>> {
       default: // 'post'
         // Same path as 'Posted to your profile 🎉' in the create sheet.
         final post = ref.read(contentRepoProvider).createPost(
-              caption: caption.isEmpty ? '✨ New on FLAREX' : caption,
+              caption: caption.isEmpty ? '✨ New on FLAREX KING' : caption,
               media: [
                 MediaItem(
                   type: isVideo ? 'video' : 'image',

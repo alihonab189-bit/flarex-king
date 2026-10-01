@@ -23,7 +23,7 @@ class FirebaseService {
 
   Future<void> initialize() async {
     _demoMode = true; // device-local mode (no backend bundled)
-    debugPrint('🔵 FLAREX running in DEVICE-LOCAL mode (real persisted data)');
+    debugPrint('🔵 FLAREX KING running in DEVICE-LOCAL mode (real persisted data)');
     _modeController.add(_demoMode);
   }
 }

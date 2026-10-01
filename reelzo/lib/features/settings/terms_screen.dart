@@ -6,7 +6,7 @@ import '../../core/theme/reelzo_theme.dart';
 /// Terms & Privacy Policy — the REAL reader (no router entry needed; it is
 /// pushed directly with MaterialPageRoute from settings, signup & about).
 ///
-/// Full-screen document with ~10 short sections describing how FLAREX the
+/// Full-screen document with ~10 short sections describing how FLAREX KING the
 /// app actually behaves: device-local accounts, content ownership, on-device
 /// data, conduct, real UPI deep-link payments.
 void openTermsReader(BuildContext context) {
@@ -18,20 +18,20 @@ void openTermsReader(BuildContext context) {
 class TermsScreen extends StatelessWidget {
   const TermsScreen({super.key});
 
-  static const String _version = '2.8.0';
+  static const String _version = '2.8.1';
   static const String _updated = 'October 2026';
 
   static const List<(String, String)> _sections = [
     (
       '1. About these terms',
-      'FLAREX is a social app built by FLAREX Labs. These terms apply every '
-          'time you open, use or contribute to FLAREX. By creating an account '
+      'FLAREX KING is a social app built by FLAREX KING Labs. These terms apply every '
+          'time you open, use or contribute to FLAREX KING. By creating an account '
           'you accept them. If you do not agree, please stop using the app '
           'and delete your account from Settings → Login.',
     ),
     (
       '2. Your account',
-      'Accounts on FLAREX live on your device. Your username must be 3–30 '
+      'Accounts on FLAREX KING live on your device. Your username must be 3–30 '
           'characters and may only contain lowercase letters, numbers, dots '
           'and underscores. You are responsible for the activity on your '
           'account and for keeping your password safe. You can change your '
@@ -41,7 +41,7 @@ class TermsScreen extends StatelessWidget {
     (
       '3. Your content',
       'You keep ownership of everything you post — photos, reels, stories, '
-          'comments and captions. By posting you allow other FLAREX users to '
+          'comments and captions. By posting you allow other FLAREX KING users to '
           'view, like, comment on and (where enabled) remix or reshare your '
           'content inside the app. Content you archive stays yours and can '
           'be restored; deleting it removes it permanently.',
@@ -57,7 +57,7 @@ class TermsScreen extends StatelessWidget {
     ),
     (
       '5. Data stored on your device',
-      'FLAREX runs device-local: your profile, follows, chats, saved '
+      'FLAREX KING runs device-local: your profile, follows, chats, saved '
           'collections, coins, reports and settings are stored on this '
           'device and are not uploaded to a server. Clearing the app\u2019s '
           'storage or uninstalling removes them. The optional cloud backend '
@@ -76,18 +76,18 @@ class TermsScreen extends StatelessWidget {
       '7. Hidden words & moderation',
       'The hidden-words feature filters comments on your posts that contain '
           'words or phrases you list. It only works while the master toggle '
-          'is on. Moderation on FLAREX is assistive — review what was '
+          'is on. Moderation on FLAREX KING is assistive — review what was '
           'filtered, because automated filters can over- or under-block.',
     ),
     (
       '8. Coins, gifts & subscriptions',
-      'FLAREX coins are an in-app balance used for live gifts and creator '
-          'support. When you buy coins or subscribe to FLAREX Sports, '
+      'FLAREX KING coins are an in-app balance used for live gifts and creator '
+          'support. When you buy coins or subscribe to FLAREX KING Sports, '
           'checkout opens YOUR UPI app — Google Pay, PhonePe, Paytm, Navi '
           'or any other UPI app installed on this device — and the payment '
-          'happens entirely inside that app. FLAREX never sees or stores '
+          'happens entirely inside that app. FLAREX KING never sees or stores '
           'your bank account, UPI PIN or card details. After paying you '
-          'confirm the purchase in FLAREX: coins are credited and '
+          'confirm the purchase in FLAREX KING: coins are credited and '
           'subscriptions activate immediately, and a receipt is saved in '
           'your on-device payment history. If you did not pay, cancel the '
           'confirmation and nothing is activated.',
@@ -102,8 +102,8 @@ class TermsScreen extends StatelessWidget {
     (
       '10. Changes, contact & liability',
       'These terms may change with app updates; the version and date below '
-          'always describe the build you are running. FLAREX is provided "as '
-          'is" — to the extent permitted by law FLAREX Labs is not liable '
+          'always describe the build you are running. FLAREX KING is provided "as '
+          'is" — to the extent permitted by law FLAREX KING Labs is not liable '
           'for indirect damages arising from use of the app. Questions: '
           'Settings → Help & Support → Contact us, or visit flarex.app.',
     ),
@@ -119,7 +119,7 @@ class TermsScreen extends StatelessWidget {
           ShaderMask(
             shaderCallback: (b) =>
                 RzColors.brandTriGradient.createShader(Rect.fromLTWH(0, 0, 160, 40)),
-            child: const Text('FLAREX',
+            child: const Text('FLAREX KING',
                 style: TextStyle(
                     fontFamily: ReelzoTheme.fontFamily,
                     fontSize: 24,
@@ -134,7 +134,7 @@ class TermsScreen extends StatelessWidget {
           const SizedBox(height: 18),
           Text(
             'The short version: your account and your data live on YOUR '
-            'device, you own what you post, and the rules below keep FLAREX '
+            'device, you own what you post, and the rules below keep FLAREX KING '
             'a safe, fun place.',
             style: TextStyle(
                 fontFamily: ReelzoTheme.fontFamily,
@@ -161,7 +161,7 @@ class TermsScreen extends StatelessWidget {
           ],
           const Divider(color: RzColors.stroke, height: 40),
           const Center(
-            child: Text('© FLAREX Labs — made with 💜',
+            child: Text('© FLAREX KING Labs — made with 💜',
                 style: TextStyle(fontSize: 11.5, color: RzColors.textTertiary)),
           ),
         ],

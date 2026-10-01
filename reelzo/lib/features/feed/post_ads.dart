@@ -115,7 +115,7 @@ class PostAdCatalog {
       id: 'pad_glow',
       brand: 'GLOW Beauty',
       headline: 'Festive glow collection is here ✨',
-      sub: 'Flat 40% off for FLAREX users — code FLAREX40',
+      sub: 'Flat 40% off for FLAREX KING users — code FLAREX KING40',
       cta: 'Try Now',
       link: 'https://play.google.com/store/search?q=beauty%20shopping&c=apps',
       caption: 'Festive look, sorted in one tap 💫 #ad',

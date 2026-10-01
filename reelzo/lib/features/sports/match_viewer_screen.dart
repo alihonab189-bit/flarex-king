@@ -88,7 +88,7 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
     const seeds = [
       'what a delivery!! 🔥',
       'that powerplay was brutal 😭',
-      'stream quality is insane on FLAREX',
+      'stream quality is insane on FLAREX KING',
       'Dhoni Dhoni Dhoni 🦁🦁',
       'watching from Kolkata 🇮🇳',
       'this chase looks comfortable now',
@@ -649,7 +649,7 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
                   fontWeight: FontWeight.w900)),
           const SizedBox(height: 6),
           Text(
-            '${m.teamA.short} vs ${m.teamB.short} is exclusive to FLAREX Pro & Season Pass members.',
+            '${m.teamA.short} vs ${m.teamB.short} is exclusive to FLAREX KING Pro & Season Pass members.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white70, fontSize: 12.5),
           ),

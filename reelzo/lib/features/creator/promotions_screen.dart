@@ -14,7 +14,7 @@ import '../../widgets/gradient_button.dart';
 import '../../widgets/rz_media.dart';
 import '../../core/router/app_router.dart';
 
-/// Ads & promotions — REAL, device-local promotion runs funded with FLAREX
+/// Ads & promotions — REAL, device-local promotion runs funded with FLAREX KING
 /// coins. Budget is spent from coinsProvider, the run is persisted under
 /// 'rz_promos_v1' and views accrue deterministically over the first 24h.
 class PromotionsScreen extends ConsumerStatefulWidget {

@@ -98,7 +98,7 @@ class _GoLiveScreenState extends ConsumerState<GoLiveScreen> {
     _handedOver = true;
     final session = await ref.read(liveRepoProvider).goLive(
           title: _title.text.trim().isEmpty
-              ? "Let's hang out on FLAREX 💜"
+              ? "Let's hang out on FLAREX KING 💜"
               : _title.text.trim(),
           category: _category,
           cover: _cover,

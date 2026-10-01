@@ -92,7 +92,7 @@ class HomeScreen extends ConsumerWidget {
                     title: 'Your feed is warming up',
                     subtitle:
                         'Follow a few creators and your Following feed will come alive. Check For You meanwhile!',
-                    cta: 'Explore FLAREX',
+                    cta: 'Explore FLAREX KING',
                     onCta: () => context.push('/explore'),
                   ),
                 )
@@ -122,7 +122,7 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-/// Premium brand lockup — gradient flare-mark + FLAREX wordmark.
+/// Premium brand lockup — gradient flare-mark + FLAREX KING wordmark.
 class _BrandMark extends StatelessWidget {
   const _BrandMark();
 
@@ -153,13 +153,13 @@ class _BrandMark extends StatelessWidget {
           shaderCallback: (b) =>
               RzColors.brandTriGradient.createShader(b),
           child: const Text(
-            'FLAREX',
+            'FLAREX KING',
             style: TextStyle(
                 fontFamily: ReelzoTheme.fontFamily,
-                fontSize: 20.5,
+                fontSize: 17,
                 fontWeight: FontWeight.w900,
                 color: Colors.white,
-                letterSpacing: 1.4),
+                letterSpacing: 1.0),
           ),
         ),
       ],
@@ -240,7 +240,7 @@ class _PausedPanel extends ConsumerWidget {
                   size: 38, color: RzColors.accent),
             ),
             const SizedBox(height: 22),
-            const Text('FLAREX is paused',
+            const Text('FLAREX KING is paused',
                 style: TextStyle(
                     fontFamily: ReelzoTheme.fontFamily,
                     fontSize: 19,

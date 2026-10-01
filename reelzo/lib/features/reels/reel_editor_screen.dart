@@ -288,7 +288,7 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
     }
     if (!mounted) return;
     if (matchId == null) {
-      snackbar(context, 'No FLAREX user named "@$uname"', error: true);
+      snackbar(context, 'No FLAREX KING user named "@$uname"', error: true);
       return;
     }
     setState(() {

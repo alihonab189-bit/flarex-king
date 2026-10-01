@@ -65,13 +65,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 backgroundColor: const Color(0xFF1D1A2E),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(18)),
-                title: const Text('📩 Message — FLAREX',
+                title: const Text('📩 Message — FLAREX KING',
                     style: TextStyle(
                         color: Colors.white,
                         fontSize: 15,
                         fontWeight: FontWeight.w800)),
                 content: Text(
-                    'Your FLAREX verification code is:\n\n$_expectedOtp',
+                    'Your FLAREX KING verification code is:\n\n$_expectedOtp',
                     style: const TextStyle(
                         color: Colors.white70, fontSize: 14, height: 1.5)),
                 actions: [
@@ -153,7 +153,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Log in to FLAREX to keep the vibes flowing',
+                    'Log in to FLAREX KING to keep the vibes flowing',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontFamily: ReelzoTheme.fontFamily,
@@ -223,7 +223,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: () => snackbar(context,
-                            'Accounts on FLAREX live on this device — '
+                            'Accounts on FLAREX KING live on this device — '
                             'no password reset needed. Just keep the app '
                             'installed. 🔐'),
                         child: const Text('Forgot password?',

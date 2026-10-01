@@ -87,7 +87,7 @@ class _WellnessScreenState extends ConsumerState<WellnessScreen> {
     final mins = await showDialog<int>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('Pause FLAREX for…'),
+        title: const Text('Pause FLAREX KING for…'),
         children: [
           for (final (m, label) in [
             (60, '1 hour'),
@@ -313,7 +313,7 @@ class _WellnessScreenState extends ConsumerState<WellnessScreen> {
                   icon: paused
                       ? Icons.play_circle_outline_rounded
                       : Icons.pause_circle_outline_rounded,
-                  label: paused ? 'Resume FLAREX' : 'Pause FLAREX',
+                  label: paused ? 'Resume FLAREX KING' : 'Pause FLAREX KING',
                   sub: paused
                       ? 'Feeds are hidden — tap to resume'
                       : 'Hide feeds for 1h / 8h / 24h',
@@ -459,7 +459,7 @@ class _BreathingSheetState extends State<_BreathingSheet>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('Breathe with FLAREX',
+                const Text('Breathe with FLAREX KING',
                     style: TextStyle(
                         fontFamily: ReelzoTheme.fontFamily,
                         fontSize: 16,

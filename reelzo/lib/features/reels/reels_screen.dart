@@ -280,7 +280,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
     final path = reel.audioPath!;
     // Fail FAST when a DEVICE file is gone — never wait out a prepare
     // timeout in silence (that read as "reel plays, audio doesn't").
-    // Bundled FLAREX tracks ('asset:...') ship inside the APK — always there.
+    // Bundled FLAREX KING tracks ('asset:...') ship inside the APK — always there.
     final isBundled = path.startsWith('asset:');
     if (!isBundled && !File(path).existsSync()) {
       _failMusic();
@@ -334,7 +334,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
   }
 
   /// Caption with REAL tappable '#hashtag' and '@mention' spans —
-  /// hashtags open the tag screen, mentions resolve to a FLAREX user and
+  /// hashtags open the tag screen, mentions resolve to a FLAREX KING user and
   /// open their profile.
   Widget _captionView() {
     if (reel.caption.isEmpty) return const SizedBox.shrink();
@@ -397,7 +397,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
         return;
       }
     }
-    snackbar(context, 'No FLAREX user named "$token"');
+    snackbar(context, 'No FLAREX KING user named "$token"');
   }
 
   /// The reel's video/cover with the SAME color-filter presets the editor

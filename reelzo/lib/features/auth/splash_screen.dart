@@ -73,13 +73,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                     shaderCallback: (b) =>
                         RzColors.brandTriGradient.createShader(b),
                     child: const Text(
-                      'FLAREX',
+                      'FLAREX KING',
                       style: TextStyle(
                         fontFamily: ReelzoTheme.fontFamily,
-                        fontSize: 40,
+                        fontSize: 33,
                         fontWeight: FontWeight.w900,
                         color: Colors.white,
-                        letterSpacing: -1.6,
+                        letterSpacing: -1.0,
                       ),
                     ),
                   ),

@@ -41,7 +41,7 @@ class RzCallLogEntry {
 
 /// Call history — its OWN SharedPreferences key ('rz_call_log_v1'), kept
 /// newest-first and capped at 50 entries. Device-local only, like every
-/// other FLAREX store.
+/// other FLAREX KING store.
 class RzCallLog {
   RzCallLog._();
 

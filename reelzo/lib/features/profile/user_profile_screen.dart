@@ -357,7 +357,7 @@ class UserProfileScreen extends ConsumerWidget {
               onTap: () async {
                 Navigator.pop(ctx);
                 await Share.share(
-                    '👤 Follow @${user.username} on FLAREX! https://flarex.app/u/${user.username}');
+                    '👤 Follow @${user.username} on FLAREX KING! https://flarex.app/u/${user.username}');
               },
             ),
             ListTile(

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:audioplayers/audioplayers.dart';
 
 /// A music/sound selection that carries the REAL audio file path when one
-/// exists (user uploads or bundled FLAREX tracks). Demo tracks ship with
+/// exists (user uploads or bundled FLAREX KING tracks). Demo tracks ship with
 /// REAL bundled audio — every sound in the picker actually plays.
 ///
 /// Encoded as a short JSON string so it can travel through go_router
@@ -31,7 +31,7 @@ class PickedAudio {
 }
 
 /// Source factory for EVERY attached-track player in the app.
-/// - 'asset:<path>' → bundled audio shipped inside the APK (FLAREX tracks)
+/// - 'asset:<path>' → bundled audio shipped inside the APK (FLAREX KING tracks)
 /// - anything else  → a real file on disk (user uploads, recordings)
 Source rzAudioSource(String path) {
   if (path.startsWith('asset:')) {

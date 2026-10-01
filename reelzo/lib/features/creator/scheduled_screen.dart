@@ -31,7 +31,7 @@ class _ScheduledScreenState extends ConsumerState<ScheduledScreen> {
   @override
   void initState() {
     super.initState();
-    // Auto-publish runs while FLAREX is open: check on open + every 30s.
+    // Auto-publish runs while FLAREX KING is open: check on open + every 30s.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final published = ref.read(schedulerProvider.notifier).publishDue();
@@ -107,7 +107,7 @@ class _ScheduledScreenState extends ConsumerState<ScheduledScreen> {
                         color: RzColors.textPrimary)),
                 const SizedBox(height: 4),
                 const Text(
-                    'Saved on this device — FLAREX publishes it automatically '
+                    'Saved on this device — FLAREX KING publishes it automatically '
                     'while the app is open.',
                     style: TextStyle(
                         fontSize: 11.5, color: RzColors.textSecondary)),
@@ -407,7 +407,7 @@ class _ScheduledList extends ConsumerWidget {
                   size: 17, color: RzColors.accent),
               const SizedBox(width: 10),
               const Expanded(
-                child: Text('Auto-publish runs while FLAREX is open',
+                child: Text('Auto-publish runs while FLAREX KING is open',
                     style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,

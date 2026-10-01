@@ -1,12 +1,14 @@
-# FLAREX — v2.8.0
+# FLAREX KING — v2.8.1
 
-FLAREX (package `com.reelzo.reelzo`) is a full-feature social & short-video app built with Flutter.
+FLAREX KING (package `com.reelzo.reelzo`) is a full-feature social & short-video app built with Flutter.
 This APK installs **in-place over any previous FLAREX build** (same signing certificate, SHA-256 `95413b3e…`).
 
-## What's new in v2.8.0
+## What's new in v2.8.1 — the app is now "FLAREX KING"
 
-Version 2.8.0 re-delivers the complete "everything real" experience after a build-environment
-reset, and closes out the last open items from earlier builds:
+- **Launcher name**: the icon now says **FLAREX KING** on your home screen & app drawer.
+- **In-app rebrand**: every screen — splash, home wordmark, login, settings, about, terms,
+  payments, calls, shares — now reads FLAREX KING.
+- Brand lockups resized so the longer name fits perfectly on every screen width.
 
 ### Fixed & verified in this release
 - **Comments can never hide again**: comments open as a full-screen page (feed, reels and post
@@ -37,7 +39,7 @@ reset, and closes out the last open items from earlier builds:
 
 ## Install
 
-1. Download `Flarex-v2.8.0-release.apk` to an Android 7.0+ phone (32/64-bit).
+1. Download `Flarex-v2.8.1-release.apk` to an Android 7.0+ phone (32/64-bit).
 2. Open it (allow "install unknown apps" if asked). Old FLAREX builds update in place —
    data and login survive.
 3. If a very old build refuses to update, uninstall it first (only builds older than v2.2.0).
@@ -46,14 +48,14 @@ reset, and closes out the last open items from earlier builds:
 
 | File | Purpose |
 |------|---------|
-| `Flarex-v2.8.0-release.apk` | Signed release build (install this) |
-| `Flarex-v2.8.0-release.apk.idsig` | v4 signature file for incremental installs |
+| `Flarex-v2.8.1-release.apk` | Signed release build (install this) |
+| `Flarex-v2.8.1-release.apk.idsig` | v4 signature file for incremental installs |
 | `flarex_source_code.zip` | Full Flutter source (keystore + music assets inside) |
 | `README.md` | This file |
 
 ## Build info
 
-- Version 2.8.0 (19), **dual-ABI native libs (arm64-v8a + armeabi-v7a)**, stripped, zipaligned,
+- Version 2.8.1 (20), **dual-ABI native libs (arm64-v8a + armeabi-v7a)**, stripped, zipaligned,
   signed (v1+v2+v3+v4) — installs on 32-bit and 64-bit devices.
 - Package `com.reelzo.reelzo`, minSdk 24, targetSdk 36.
 - Cert SHA-256 `95413b3eda7d0ea6221b8d70e3de19ae5048f925c8aa0279c1ecac4c2be19f67` (unchanged since v2.2.0).

@@ -680,3 +680,19 @@ Stage Summary:
 - FLAREX v2.8.0 (19) delivered; in-place update over any prior build (same cert).
 - All msg19-era pending items confirmed present in code (occlusion/persistence/autoplay/icon) — no code regressions introduced.
 - Recipe notes: Gradle 9 wrapper gen needs settings.gradle; binutils debs list captured in this log for next wipe.
+
+---
+Task ID: 21
+Agent: main (Super Z)
+Task: User: "Apps er name change koro 'FLAREX KING'" — full rebrand to FLAREX KING, ship v2.8.1.
+
+Work Log:
+- GLOBAL RENAME: 117 FLAREX/Flarex strings across 51 dart files → 'FLAREX KING' (sed; verified zero leftovers, zero KING-KING doubles, lowercase flarex.app/keystore refs untouched); AndroidManifest android:label → 'FLAREX KING'; app.dart MaterialApp title.
+- WIDTH FIXES: home _BrandMark wordmark 20.5→17px/ls 1.0; splash 40→33px/ls -1.0; about header 26→21px/ls 2 + ShaderMask hardcoded 180x40 rect → bounds-aware createShader(b).
+- VERSION: 2.8.1+20 (pubspec, app_constants, settings_hub ×2, terms, about build 20). Analyze: 0 errors (208 infos).
+- BUILD: 371.4MB dual-ABI in 281.1s; intermediates freed post-build; strip_sign_v281.sh (sed from v280) → strip/repack/zipalign/apksigner v1-v4.
+- VERIFY: ZIPALIGN OK; cert SHA-256 95413b3e… unchanged; aapt: com.reelzo.reelzo versionCode=20 versionName=2.8.1, application-label 'FLAREX KING'.
+- DELIVER: download/Flarex-v2.8.1-release.apk (67.3MB) + .idsig; old 2.8.0 apk+idsig removed; README rewritten (rebrand section); source zip regenerated (270 files).
+
+Stage Summary:
+- App identity is now FLAREX KING end-to-end (launcher label + every in-app surface); in-place update over all prior builds.

@@ -36,9 +36,9 @@ class SharedItem {
       };
 
   String get shareText => switch (kind) {
-        'reel' => '🎬 Watch this reel on FLAREX!${caption.isEmpty ? '' : ' "$caption"'} $url',
-        'post' => '📸 Check out this post on FLAREX!${caption.isEmpty ? '' : ' "$caption"'} $url',
-        _ => '👤 Follow me on FLAREX! $url',
+        'reel' => '🎬 Watch this reel on FLAREX KING!${caption.isEmpty ? '' : ' "$caption"'} $url',
+        'post' => '📸 Check out this post on FLAREX KING!${caption.isEmpty ? '' : ' "$caption"'} $url',
+        _ => '👤 Follow me on FLAREX KING! $url',
       };
 }
 

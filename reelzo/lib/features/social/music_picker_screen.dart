@@ -154,7 +154,7 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
     await _playUpload(t);
   }
 
-  /// REAL playback of a bundled FLAREX track. Every demo/trending track
+  /// REAL playback of a bundled FLAREX KING track. Every demo/trending track
   /// ships inside the APK; AssetSource takes the path WITHOUT the
   /// 'assets/' prefix — exactly what MusicTrack.asset holds.
   Future<void> _playDemo(MusicTrack t) async {

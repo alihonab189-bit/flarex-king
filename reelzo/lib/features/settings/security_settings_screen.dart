@@ -154,7 +154,7 @@ class _SecuritySettingsScreenState
       builder: (ctx) => AlertDialog(
         title: const Text('Enable two-factor authentication?'),
         content: const Text(
-          'FLAREX accounts live on this device, so 2FA here is a '
+          'FLAREX KING accounts live on this device, so 2FA here is a '
           'device-local simulation: on your next login you will be shown a '
           '6-digit code you must type back to finish signing in.\n\n'
           'No SMS is sent — the prompt appears on next login.',

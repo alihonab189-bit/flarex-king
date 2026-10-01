@@ -139,7 +139,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                         fontWeight: FontWeight.w800,
                         color: RzColors.textPrimary),
                     decoration: const InputDecoration(
-                        hintText: 'Group name (e.g. Flarex Gang)'),
+                        hintText: 'Group name (e.g. FLAREX KING Gang)'),
                   ),
                 ),
               ],
@@ -333,7 +333,7 @@ class GroupInfoScreen extends ConsumerWidget {
                     final link = 'https://flarex.app/g/${c.id}';
                     Clipboard.setData(ClipboardData(text: link));
                     Share.share(
-                        'Join our FLAREX group "${c.groupName.isEmpty ? 'Group' : c.groupName}"! 🔗 $link');
+                        'Join our FLAREX KING group "${c.groupName.isEmpty ? 'Group' : c.groupName}"! 🔗 $link');
                   },
                 ),
               ],

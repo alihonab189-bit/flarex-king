@@ -49,14 +49,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       BuildContext context, WidgetRef ref) async {
     final me = ref.read(meProvider);
     final code =
-        'FLAREX-${me.username.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '')}';
-    final text = '🎉 I\'m on FLAREX — the all-in-one short video & social '
+        'FLAREX KING-${me.username.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '')}';
+    final text = '🎉 I\'m on FLAREX KING — the all-in-one short video & social '
         'super-app!\n\n'
         '🔥 Reels • Live • Stories • Chat • Games • Sports\n'
         '📲 Download free: '
         'https://play.google.com/store/apps/details?id=com.reelzo.reelzo\n'
         '🎁 Use my refer code: $code — we both get bonus coins!\n\n'
-        '#FLAREX #$code';
+        '#FLAREX KING #$code';
     final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}');
     try {
       final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -267,7 +267,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   ),
                   const SizedBox(height: 10),
                   // REFER & EARN — invite friends over WhatsApp (msg9).
-                  // Pre-filled FLAREX invite + the user's own refer code;
+                  // Pre-filled FLAREX KING invite + the user's own refer code;
                   // opens WhatsApp directly (system share as fallback).
                   GestureDetector(
                     onTap: () => _referOnWhatsApp(context, ref),

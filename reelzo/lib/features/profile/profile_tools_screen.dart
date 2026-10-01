@@ -158,7 +158,7 @@ class _ProfileToolsScreenState extends ConsumerState<ProfileToolsScreen> {
           ),
           const SizedBox(height: 14),
           Center(
-            child: Text('FLAREX · v2.2.0',
+            child: Text('FLAREX KING · v2.2.0',
                 style: const TextStyle(
                     fontSize: 11,
                     color: RzColors.textTertiary,

@@ -450,7 +450,7 @@ class DemoSocial {
   static final events = [
     RzEvent(
       id: 'ev1',
-      title: 'Flarex Creator Meetup — Dhaka',
+      title: 'FLAREX KING Creator Meetup — Dhaka',
       hostId: 'u03',
       venue: 'Gulshan Society Rooftop, Dhaka',
       dateLabel: 'Sat, Oct 4',
@@ -494,7 +494,7 @@ class DemoSocial {
       id: 'ev4',
       title: 'Startup pitch night — audience vote',
       hostId: 'u02',
-      venue: 'Online · Flarex Live',
+      venue: 'Online · FLAREX KING Live',
       dateLabel: 'Wed, Oct 1',
       timeLabel: '8:00 PM',
       going: 2310,
@@ -522,7 +522,7 @@ class DemoSocial {
     Fundraiser(
       id: 'fr1',
       title: 'Flood relief for Sylhet families',
-      org: 'Flarex Cares x Red Crescent',
+      org: 'FLAREX KING Cares x Red Crescent',
       raised: 1245000,
       goal: 2000000,
       donors: 8432,

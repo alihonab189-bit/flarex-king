@@ -1,4 +1,4 @@
-/// Reelzo/FLAREX Firebase configuration — backend-less build.
+/// Reelzo/FLAREX KING Firebase configuration — backend-less build.
 ///
 /// ── HOW TO CONNECT YOUR OWN BACKEND (future) ─────────────────────────────
 /// 1. Add firebase_core back to pubspec.yaml and restore this file from
