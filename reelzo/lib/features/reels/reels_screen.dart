@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:video_player/video_player.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../core/utils/audio_selection.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../models/reel_model.dart';
@@ -276,9 +278,11 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
     if (_triedMusic) return; // one attempt per activation — no hot loop
     _triedMusic = true;
     final path = reel.audioPath!;
-    // Fail FAST when the file is gone — never wait out a prepare timeout
-    // in silence (that read as "reel plays, audio doesn't").
-    if (!File(path).existsSync()) {
+    // Fail FAST when a DEVICE file is gone — never wait out a prepare
+    // timeout in silence (that read as "reel plays, audio doesn't").
+    // Bundled FLAREX tracks ('asset:...') ship inside the APK — always there.
+    final isBundled = path.startsWith('asset:');
+    if (!isBundled && !File(path).existsSync()) {
       _failMusic();
       return;
     }
@@ -287,7 +291,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
       // Focus-free playback — NEVER fight the video's ExoPlayer again.
       await _musicPlayer!.setAudioContext(
           AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
-      await _musicPlayer!.play(DeviceFileSource(path),
+      await _musicPlayer!.play(rzAudioSource(path),
           volume: muted ? 0.0 : 1.0);
       // VERIFY playback really started — some failures surface only async.
       await Future.delayed(const Duration(milliseconds: 700));
@@ -410,20 +414,32 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
 
   Widget _media() {
     final hasTrack = (reel.audioPath ?? '').isNotEmpty;
+    final cover = RzMediaImage(src: reel.cover, fit: BoxFit.cover);
     final base = reel.videoUrl != null && reel.videoUrl!.isNotEmpty
-        ? RzVideoPlayer(
-            src: reel.videoUrl!,
-            active: isActive,
-            // With a HEALTHY attached track the music IS the sound — keep
-            // the clip silent (they coexist via focus:none, no fighting).
-            // If the track failed, the clip unmutes and plays its own audio.
-            muted: !_musicFailed && (muted || hasTrack),
-            cover: RzMediaImage(src: reel.cover, fit: BoxFit.cover),
-          )
+        ? (reel.trimEndMs > 0
+            // TRIMMED reel — the playback window [trimStartMs, trimEndMs]
+            // is enforced by a player that owns its controller.
+            ? _TrimmedReelVideo(
+                src: reel.videoUrl!,
+                active: isActive,
+                muted: !_musicFailed && (muted || hasTrack),
+                trimStartMs: reel.trimStartMs,
+                trimEndMs: reel.trimEndMs,
+                cover: cover,
+              )
+            : RzVideoPlayer(
+                src: reel.videoUrl!,
+                active: isActive,
+                // With a HEALTHY attached track the music IS the sound — keep
+                // the clip silent (they coexist via focus:none, no fighting).
+                // If the track failed, the clip unmutes and plays its own audio.
+                muted: !_musicFailed && (muted || hasTrack),
+                cover: cover,
+              ))
         // Photo reel: slow Ken Burns zoom so it feels alive, not a poster.
         : KenBurnsCover(
             active: isActive,
-            child: RzMediaImage(src: reel.cover, fit: BoxFit.cover),
+            child: cover,
           );
     final i = reel.filter;
     if (i <= 0 || i >= _filterColors.length) return base;
@@ -662,6 +678,13 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
                       ),
                     ),
                     const SizedBox(width: 10),
+                    // TRIMMED marker — only when the reel carries a real
+                    // trim window (0/0 = untrimmed, chip hidden).
+                    if (reel.trimEndMs > 0) ...[
+                      const _Badge(
+                          icon: Icons.content_cut_rounded, label: 'Trimmed'),
+                      const SizedBox(width: 10),
+                    ],
                     Text('${RzFormatters.compact(reel.views)} views',
                         style: const TextStyle(
                             color: Colors.white70, fontSize: 11)),
@@ -840,6 +863,221 @@ class _SpinningDiscState extends State<_SpinningDisc>
         ),
         child: const Icon(Icons.music_note_rounded,
             color: Colors.white, size: 18),
+      ),
+    );
+  }
+}
+
+/// TRIM ENFORCEMENT — the shared RzVideoPlayer loops internally at the
+/// clip's real end, so it cannot loop INSIDE a trim window. Trimmed reels
+/// (trimEndMs > 0) play through this variant instead: it owns the
+/// controller, jumps into the window on activation, and the moment
+/// playback crosses trimEndMs it seeks back to trimStartMs — a seamless
+/// loop that never leaves the trimmed range. Mirrors RzVideoPlayer's
+/// hardened semantics (lazy create, immediate mute, honest retry).
+class _TrimmedReelVideo extends StatefulWidget {
+  final String src; // absolute file path or network url
+  final bool active;
+  final bool muted;
+  final int trimStartMs;
+  final int trimEndMs;
+  final Widget? cover; // shown while loading / on error
+
+  const _TrimmedReelVideo({
+    required this.src,
+    required this.active,
+    required this.muted,
+    required this.trimStartMs,
+    required this.trimEndMs,
+    this.cover,
+  });
+
+  @override
+  State<_TrimmedReelVideo> createState() => _TrimmedReelVideoState();
+}
+
+class _TrimmedReelVideoState extends State<_TrimmedReelVideo>
+    with WidgetsBindingObserver {
+  VideoPlayerController? _ctl;
+  bool _ready = false;
+  bool _failed = false;
+  bool _jumping = false; // guards duplicate window-loop seeks
+  void Function()? _listener;
+
+  bool get _isFile =>
+      widget.src.startsWith('/') || widget.src.startsWith('file://');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.active) _create();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Autoplay survives backgrounding, like the untrimmed player.
+    if (state == AppLifecycleState.resumed &&
+        widget.active &&
+        _ready &&
+        _ctl != null) {
+      _ctl!.play();
+    }
+  }
+
+  void _create() {
+    setState(() {
+      _failed = false;
+      _ready = false;
+    });
+    if (_isFile) {
+      final p = widget.src.startsWith('file://')
+          ? Uri.parse(widget.src).toFilePath()
+          : widget.src;
+      // Honest fail-fast when the recording vanished (storage clean etc.).
+      if (!File(p).existsSync()) {
+        setState(() => _failed = true);
+        return;
+      }
+      _ctl?.dispose();
+      _ctl = VideoPlayerController.file(File(p));
+    } else {
+      _ctl?.dispose();
+      _ctl = VideoPlayerController.networkUrl(Uri.parse(widget.src));
+    }
+    final ctl = _ctl!;
+    // The trim window does the looping — no internal full-clip wrap.
+    ctl.setLooping(false);
+    // Apply mute IMMEDIATELY (even pre-init) — same rule as RzVideoPlayer.
+    ctl.setVolume(widget.muted ? 0 : 1);
+    _listener = () {
+      if (!mounted || _ctl != ctl || !ctl.value.isInitialized || _jumping) {
+        return;
+      }
+      final posMs = ctl.value.position.inMilliseconds;
+      if (posMs < widget.trimEndMs) return;
+      // Past the window end: mid-playback → loop back seamlessly;
+      // completed at/past the end → restart the loop.
+      _jumpToWindowStart(ctl, resume: true);
+    };
+    ctl.addListener(_listener!);
+    ctl.initialize().then((_) async {
+      if (!mounted || _ctl != ctl) return;
+      if (ctl.value.hasError) {
+        setState(() => _failed = true);
+        return;
+      }
+      setState(() => _ready = true);
+      // Re-assert the CURRENT mute state at the moment of readiness.
+      await ctl.setVolume(widget.muted ? 0 : 1);
+      if (widget.active) {
+        // FIRST play always starts INSIDE the trimmed window.
+        await _jumpToWindowStart(ctl, resume: false);
+        await ctl.play();
+      }
+    }).catchError((e) {
+      if (mounted && _ctl == ctl) setState(() => _failed = true);
+    });
+  }
+
+  Future<void> _jumpToWindowStart(
+    VideoPlayerController ctl, {
+    required bool resume,
+  }) async {
+    if (_jumping) return;
+    _jumping = true;
+    final start = widget.trimStartMs.clamp(0, widget.trimEndMs);
+    await ctl.seekTo(Duration(milliseconds: start));
+    if (resume) await ctl.play();
+    _jumping = false;
+  }
+
+  @override
+  void didUpdateWidget(covariant _TrimmedReelVideo old) {
+    super.didUpdateWidget(old);
+    if (old.src != widget.src) {
+      _create();
+      return;
+    }
+    // Mute toggle applies immediately, even mid-init.
+    if (old.muted != widget.muted) {
+      _ctl?.setVolume(widget.muted ? 0 : 1);
+    }
+    if (old.active != widget.active) {
+      if (widget.active) {
+        if (_ctl == null || _failed) {
+          _create();
+        } else if (_ready) {
+          final ctl = _ctl!;
+          // (Re)activation: never resume outside the trimmed window.
+          final posMs = ctl.value.position.inMilliseconds;
+          if (posMs < widget.trimStartMs || posMs >= widget.trimEndMs) {
+            _jumpToWindowStart(ctl, resume: false);
+          }
+          ctl.play();
+        }
+      } else {
+        _ctl?.pause();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_listener != null) _ctl?.removeListener(_listener!);
+    _ctl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) {
+      return GestureDetector(
+        onTap: _create,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (widget.cover != null) widget.cover! else Container(color: Colors.black),
+            Container(
+              color: Colors.black45,
+              alignment: Alignment.center,
+              child: const Text('Can\u2019t play — tap to retry',
+                  style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+            ),
+          ],
+        ),
+      );
+    }
+    final ctl = _ctl;
+    if (!_ready || ctl == null || !ctl.value.isInitialized) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.cover ?? Container(color: Colors.black),
+          const Center(
+            child: CircularProgressIndicator(
+                color: RzColors.accent, strokeWidth: 2.4),
+          ),
+        ],
+      );
+    }
+    // Same cover-fill scaling as RzVideoPlayer.
+    final size = ctl.value.size;
+    return ClipRect(
+      child: Center(
+        child: SizedBox(
+          width: size.width,
+          height: size.height,
+          child: FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: VideoPlayer(ctl),
+            ),
+          ),
+        ),
       ),
     );
   }

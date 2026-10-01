@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/audio_selection.dart';
 import '../../core/utils/media_picker.dart';
 import '../../core/utils/rz_permissions.dart';
 import '../../core/utils/rz_toast.dart';
@@ -138,7 +139,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         setState(() => _playingVoiceId = null);
         return;
       }
-      await _voicePlayer.play(DeviceFileSource(path));
+      // rzAudioSource: voice notes are files, but the same helper also
+      // accepts 'asset:' paths — uniform source handling for every player.
+      await _voicePlayer.play(rzAudioSource(path));
       setState(() => _playingVoiceId = m.id);
       _voicePlayer.onPlayerComplete.listen((_) {
         if (mounted) setState(() => _playingVoiceId = null);

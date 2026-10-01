@@ -20,6 +20,8 @@ class Reel {
   final String? audioPath; // REAL attached audio file (user upload)
   final int filter; // color filter preset index applied at capture+playback
   final int createdAtMs; // > 0 for user uploads → fresh-first feed ranking
+  final int trimStartMs; // REAL trim window start (0 = from beginning)
+  final int trimEndMs; // REAL trim window end (0 = until file end)
 
   // ── Sponsored placement (ads inside the reels feed) ──
   // Ad reels are synthetic (not stored in DemoData / RzStore); the ad
@@ -54,6 +56,8 @@ class Reel {
     this.audioPath,
     this.filter = 0,
     this.createdAtMs = 0,
+    this.trimStartMs = 0,
+    this.trimEndMs = 0,
     this.isSponsored = false,
     this.adBrand = '',
     this.adHeadline = '',
@@ -85,6 +89,8 @@ class Reel {
     String? audioPath,
     int? filter,
     int? createdAtMs,
+    int? trimStartMs,
+    int? trimEndMs,
     bool? isSponsored,
     String? adBrand,
     String? adHeadline,
@@ -115,6 +121,8 @@ class Reel {
       audioPath: audioPath ?? this.audioPath,
       filter: filter ?? this.filter,
       createdAtMs: createdAtMs ?? this.createdAtMs,
+      trimStartMs: trimStartMs ?? this.trimStartMs,
+      trimEndMs: trimEndMs ?? this.trimEndMs,
       isSponsored: isSponsored ?? this.isSponsored,
       adBrand: adBrand ?? this.adBrand,
       adHeadline: adHeadline ?? this.adHeadline,
@@ -147,6 +155,8 @@ class Reel {
         audioPath: j['audioPath'] as String?,
         filter: j['filter'] as int? ?? 0,
         createdAtMs: j['createdAtMs'] as int? ?? 0,
+        trimStartMs: j['trimStartMs'] as int? ?? 0,
+        trimEndMs: j['trimEndMs'] as int? ?? 0,
         isSponsored: j['isSponsored'] as bool? ?? false,
         adBrand: j['adBrand'] as String? ?? '',
         adHeadline: j['adHeadline'] as String? ?? '',

@@ -17,6 +17,7 @@ import '../../providers/settings_providers.dart';
 import '../../providers/subscription_providers.dart';
 import '../../widgets/app_avatar.dart';
 import '../../widgets/hearts_overlay.dart';
+import '../../core/utils/rz_upi.dart';
 import '../../core/router/app_router.dart';
 
 /// Live room viewer — hearts particle overlay, live comments ticker,
@@ -719,9 +720,10 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
     );
   }
 
-  /// Coin top-up — same checkout pattern as the sports subscription:
-  /// pick a pack + an Indian payment app → coins land in coinsProvider
-  /// (ledger + persisted balance), receipt appended to payment history.
+  /// Coin top-up — REAL UPI checkout: pick a pack + your UPI app → the
+  /// device's UPI chooser opens; after the user confirms back in FLAREX,
+  /// coins land in coinsProvider (ledger + persisted balance) and a
+  /// receipt is appended to payment history.
   void _topUpSheet(BuildContext sheetCtx) {
     PaymentMethod method = PaymentMethod.upi;
     var pack = 1000; // coins
@@ -846,9 +848,36 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
                     onTap: processing
                         ? null
                         : () async {
+                            final price = packs
+                                .firstWhere((p) => p.$1 == pack)
+                                .$2
+                                .toDouble();
                             setSheet(() => processing = true);
-                            await Future.delayed(
-                                const Duration(milliseconds: 850));
+                            // REAL UPI intent — opens the device's UPI
+                            // app chooser (GPay/PhonePe/Paytm/Navi…).
+                            final launched = await RzUpi.pay(
+                              amountInRupees: price,
+                              note: 'FLAREX coins $pack',
+                              context: ctx,
+                            );
+                            if (!launched) {
+                              if (ctx.mounted) {
+                                setSheet(() => processing = false);
+                              }
+                              return;
+                            }
+                            if (!ctx.mounted) return;
+                            // Back from the UPI app — confirm here.
+                            final paid = await RzUpi.confirmPaid(
+                              ctx,
+                              amountLabel: '₹${price.toStringAsFixed(2)}',
+                            );
+                            if (!paid) {
+                              if (ctx.mounted) {
+                                setSheet(() => processing = false);
+                              }
+                              return;
+                            }
                             ref
                                 .read(coinsProvider.notifier)
                                 .add(pack, 'Top up via ${method.label}');
@@ -893,7 +922,7 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Center(
-                    child: Text('🔒 UPI sandbox — no real money is charged',
+                    child: Text('Secured by UPI · GPay · PhonePe · Paytm · Navi',
                         style: TextStyle(
                             color: RzColors.textTertiary, fontSize: 10)),
                   ),

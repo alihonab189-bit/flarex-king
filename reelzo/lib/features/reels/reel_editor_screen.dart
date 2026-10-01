@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/media_picker.dart';
@@ -8,6 +11,7 @@ import '../../core/utils/audio_selection.dart';
 import '../../widgets/rz_media.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../data/demo/demo_data.dart';
+import '../../models/reel_model.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/reels_providers.dart';
 import '../../widgets/gradient_button.dart';
@@ -25,8 +29,6 @@ class ReelEditorScreen extends ConsumerStatefulWidget {
 class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
   final _caption = TextEditingController();
   final _location = TextEditingController();
-  double _trimStart = 0.1;
-  double _trimEnd = 0.85;
   int _filter = 0;
   String? _music;
   String? _musicPath; // REAL audio file (uploaded track)
@@ -35,6 +37,21 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
   String? _collabUserId; // resolved user id behind the _collab username
   MediaPick? _draft; // the REAL captured/picked video or photo
   bool _posting = false;
+
+  // REAL TRIM — the video draft's own preview controller provides the true
+  // duration; the RangeSlider picks a ≥1s window; the preview LOOPS inside
+  // the window and the published reel enforces the same window.
+  VideoPlayerController? _previewCtl;
+  bool _previewFailed = false;
+  int _durationMs = 0; // real video duration (0 = no video / not loaded)
+  int _trimStartMs = 0;
+  int _trimEndMs = 0; // full range counts as untrimmed on publish
+  bool _previewPlaying = false;
+  bool _jumping = false; // guards duplicate window-loop seeks
+
+  bool get _isVideoDraft => _draft?.isVideo == true;
+  bool get _canTrim =>
+      _isVideoDraft && !_previewFailed && _durationMs > 1000;
 
   @override
   void initState() {
@@ -51,6 +68,7 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
     if (draft != null && !draft.isVideo) _cover = draft.path;
     // For video drafts the poster stays a demo cover (thumbnails for local
     // videos need frame extraction); the reel itself plays the REAL video.
+    _initPreview(); // real video preview + real duration for the trim UI
   }
 
   static const _filters = [
@@ -76,7 +94,142 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
   void dispose() {
     _caption.dispose();
     _location.dispose();
+    if (_previewCtl != null) {
+      _previewCtl!.removeListener(_onPreviewTick);
+      _previewCtl!.dispose();
+    }
     super.dispose();
+  }
+
+  // ── REAL TRIM + video preview ────────────────────────────────────
+
+  /// Build the video draft's own preview controller — the source of truth
+  /// for the trim UI's duration. File check first: a vanished recording
+  /// fails honestly instead of hanging the editor on a dead init.
+  Future<void> _initPreview() async {
+    final d = _draft;
+    if (d == null || !d.isVideo) return;
+    final file = File(d.path);
+    if (!file.existsSync()) {
+      if (mounted) setState(() => _previewFailed = true);
+      return;
+    }
+    final ctl = VideoPlayerController.file(file);
+    _previewCtl = ctl;
+    try {
+      await ctl.initialize();
+    } catch (_) {
+      if (mounted) setState(() => _previewFailed = true);
+      return;
+    }
+    if (!mounted || _previewCtl != ctl) {
+      await ctl.dispose();
+      return;
+    }
+    ctl.addListener(_onPreviewTick);
+    await ctl.setLooping(false); // the trim window does the looping
+    setState(() {
+      _durationMs = ctl.value.duration.inMilliseconds;
+      _trimStartMs = 0;
+      _trimEndMs = _durationMs;
+    });
+    await ctl.play();
+    if (mounted) setState(() => _previewPlaying = true);
+  }
+
+  /// Position listener — the preview loops INSIDE the trim window: the
+  /// moment playback crosses trimEnd it jumps back to trimStart and keeps
+  /// rolling (exactly what the published reel will do in the feed).
+  void _onPreviewTick() {
+    final ctl = _previewCtl;
+    if (ctl == null || !mounted || !ctl.value.isInitialized || _jumping) {
+      return;
+    }
+    if (ctl.value.position.inMilliseconds >= _trimEndMs &&
+        _trimEndMs > _trimStartMs) {
+      _jumpToWindowStart(resume: _previewPlaying);
+    }
+  }
+
+  Future<void> _jumpToWindowStart({required bool resume}) async {
+    final ctl = _previewCtl;
+    if (ctl == null || _jumping) return;
+    _jumping = true;
+    await ctl.seekTo(Duration(milliseconds: _trimStartMs));
+    if (resume) {
+      await ctl.play();
+      if (mounted) setState(() => _previewPlaying = true);
+    }
+    _jumping = false;
+  }
+
+  /// 'Preview trim' — plays from trimStart, loops within the window.
+  Future<void> _togglePreviewTrim() async {
+    final ctl = _previewCtl;
+    if (ctl == null || !ctl.value.isInitialized) return;
+    if (_previewPlaying) {
+      await ctl.pause();
+      if (mounted) setState(() => _previewPlaying = false);
+      return;
+    }
+    // Start INSIDE the window when the playhead sits outside it.
+    final pos = ctl.value.position.inMilliseconds;
+    if (pos < _trimStartMs || pos >= _trimEndMs) {
+      await _jumpToWindowStart(resume: false);
+    }
+    await ctl.play();
+    if (mounted) setState(() => _previewPlaying = true);
+  }
+
+  /// RangeSlider change — enforces a 1-second minimum window and drags the
+  /// preview playhead back inside the window while it's rolling.
+  void _onTrimChanged(RangeValues v) {
+    if (_durationMs <= 0) return;
+    const minWindow = 1000;
+    var s = v.start.round().clamp(0, _durationMs);
+    var e = v.end.round().clamp(0, _durationMs);
+    if (e - s < minWindow) {
+      if (s != _trimStartMs) {
+        s = (e - minWindow).clamp(0, _durationMs); // start moved — pin end
+      } else {
+        e = (s + minWindow).clamp(0, _durationMs); // end moved — pin start
+      }
+    }
+    setState(() {
+      _trimStartMs = s;
+      _trimEndMs = e;
+    });
+    final ctl = _previewCtl;
+    if (ctl != null && ctl.value.isInitialized && _previewPlaying) {
+      final pos = ctl.value.position.inMilliseconds;
+      if (pos < s || pos >= e) _jumpToWindowStart(resume: true);
+    }
+  }
+
+  String _fmtMs(int ms) {
+    final s = (ms / 1000).round();
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// The video draft plays for real; photos (and unloaded/failed videos)
+  /// keep the poster view.
+  Widget _videoPreview() {
+    final ctl = _previewCtl;
+    if (!_isVideoDraft ||
+        _previewFailed ||
+        ctl == null ||
+        !ctl.value.isInitialized) {
+      return RzMediaImage(src: _cover ?? _covers.first,
+          fit: BoxFit.contain, showVideoBadge: true);
+    }
+    return ClipRect(
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: ctl.value.aspectRatio,
+          child: VideoPlayer(ctl),
+        ),
+      ),
+    );
   }
 
   /// REAL collab invite — type an existing username, resolve it to a user
@@ -180,7 +333,7 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
     }
     // Create through the repository so the reel lands in DemoData →
     // profile grid, feeds and RzStore autosave all pick it up.
-    final reel = ref.read(contentRepoProvider).createReel(
+    final created = ref.read(contentRepoProvider).createReel(
           caption: caption,
           cover: _cover ?? _covers.first,
           videoUrl: _draft?.isVideo == true ? _draft!.path : null,
@@ -191,6 +344,21 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
           collabUserId: _collabUserId,
           isRemix: remixOf != null,
         );
+    // REAL TRIM: stamp the window onto the created reel (the repo has no
+    // trim params). A full-range / zero selection publishes 0/0 = untrimmed.
+    Reel reel = created;
+    final untrimmed = !_canTrim ||
+        (_trimStartMs <= 0 && _trimEndMs >= _durationMs) ||
+        _trimEndMs - _trimStartMs < 1000;
+    if (!untrimmed) {
+      reel = created.copyWith(
+          trimStartMs: _trimStartMs, trimEndMs: _trimEndMs);
+      // The repo inserted the untrimmed instance — swap in the stamped one
+      // so DemoData (and every feed/refresh) carries the trim window.
+      final idx =
+          DemoData.I.reels.indexWhere((x) => x.id == created.id);
+      if (idx >= 0) DemoData.I.reels[idx] = reel;
+    }
     await Future.delayed(const Duration(milliseconds: 900));
     // ORDER MATTERS: refresh first (re-sorts by fresh-first), then pin the
     // new reel at index 0, then open the Reels tab ON it — the reel starts
@@ -301,7 +469,8 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
                 ),
               ),
 
-            // Preview
+            // Preview — a video draft PLAYS for real (and the trim window
+            // loops live); photos keep the poster view.
             Expanded(
               child: Stack(
                 fit: StackFit.expand,
@@ -309,8 +478,7 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
                   ColorFiltered(
                     colorFilter: ColorFilter.mode(
                         _filterColors[_filter], BlendMode.overlay),
-                    child: RzMediaImage(src: _cover ?? _covers.first,
-                        fit: BoxFit.contain, showVideoBadge: true),
+                    child: _videoPreview(),
                   ),
                 ],
               ),
@@ -355,17 +523,64 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Trim timeline — HONEST: trimming isn't implemented yet,
-                  // so the slider is visual-only and labelled as such (no
-                  // fake time range, no fake speed control).
+                  // Trim timeline — REAL: a ≥1s RangeSlider over the
+                  // video's true duration (from the preview controller).
+                  // The preview loops inside the window; the published
+                  // reel enforces the same window during playback.
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Trim (coming soon)',
-                          style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700)),
+                      Row(
+                        children: [
+                          const Text('Trim',
+                              style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700)),
+                          const Spacer(),
+                          if (_canTrim) ...[
+                            Text(
+                                '${_fmtMs(_trimStartMs)} – ${_fmtMs(_trimEndMs)} · ${_fmtMs(_durationMs)}',
+                                style: const TextStyle(
+                                    color: Colors.white38, fontSize: 10)),
+                            const SizedBox(width: 10),
+                            GestureDetector(
+                              onTap: _togglePreviewTrim,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: _previewPlaying
+                                      ? Colors.white24
+                                      : Colors.white10,
+                                  borderRadius:
+                                      BorderRadius.circular(100),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                        _previewPlaying
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        size: 13,
+                                        color: Colors.white),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                        _previewPlaying
+                                            ? 'Pause'
+                                            : 'Preview trim',
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight:
+                                                FontWeight.w700)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       SizedBox(
                         height: 30,
@@ -380,36 +595,58 @@ class _ReelEditorScreenState extends ConsumerState<ReelEditorScreen> {
                                   ),
                               ],
                             ),
-                            ColorFiltered(
-                              colorFilter: const ColorFilter.mode(
-                                  Color(0x99000000), BlendMode.srcATop),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    flex: (_trimStart * 100).round(),
-                                    child: Container(color: Colors.black),
-                                  ),
-                                  Expanded(
-                                    flex:
-                                        ((_trimEnd - _trimStart) * 100).round(),
-                                    child: Container(),
-                                  ),
-                                  Expanded(
-                                    flex:
-                                        100 - (_trimEnd * 100).round(),
-                                    child: Container(color: Colors.black),
-                                  ),
-                                ],
+                            if (_canTrim)
+                              ColorFiltered(
+                                colorFilter: const ColorFilter.mode(
+                                    Color(0x99000000), BlendMode.srcATop),
+                                child: Row(
+                                  children: [
+                                    if (_trimStartMs > 0)
+                                      Expanded(
+                                        flex: _trimStartMs,
+                                        child:
+                                            Container(color: Colors.black),
+                                      ),
+                                    Expanded(
+                                      flex: (_trimEndMs - _trimStartMs)
+                                          .clamp(1, _durationMs),
+                                      child: Container(),
+                                    ),
+                                    if (_durationMs - _trimEndMs > 0)
+                                      Expanded(
+                                        flex: _durationMs - _trimEndMs,
+                                        child:
+                                            Container(color: Colors.black),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
-                      RangeSlider(
-                        values: RangeValues(_trimStart, _trimEnd),
-                        onChanged: null, // visual preview only — coming soon
-                        activeColor: RzColors.brandPink,
-                      ),
+                      if (_canTrim)
+                        RangeSlider(
+                          values: RangeValues(_trimStartMs.toDouble(),
+                              _trimEndMs.toDouble()),
+                          min: 0,
+                          max: _durationMs.toDouble(),
+                          divisions: _durationMs,
+                          activeColor: RzColors.brandPink,
+                          onChanged: _onTrimChanged,
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2, bottom: 6),
+                          child: Text(
+                            _previewFailed
+                                ? 'Video preview unavailable — the file may be gone'
+                                : _isVideoDraft
+                                    ? 'Reading video…'
+                                    : 'Trim works on video reels — capture or pick a video first.',
+                            style: const TextStyle(
+                                color: Colors.white38, fontSize: 10),
+                          ),
+                        ),
                     ],
                   ),
 

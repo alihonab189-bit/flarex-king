@@ -10,6 +10,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../core/utils/audio_selection.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/post_model.dart';
 import '../../providers/auth_providers.dart';
@@ -1170,8 +1171,10 @@ class _MusicChipState extends State<_MusicChip> {
     if (_starting) return;
     _starting = true;
     // Fail FAST on a vanished file — no silent prepare-timeout window
-    // where the post shows neither track nor clip audio.
-    if (!File(widget.audioPath!).existsSync()) {
+    // where the post shows neither track nor clip audio. Bundled FLAREX
+    // tracks ('asset:...') ship inside the APK — they can't vanish.
+    final isBundled = widget.audioPath!.startsWith('asset:');
+    if (!isBundled && !File(widget.audioPath!).existsSync()) {
       if (mounted) setState(() => _playing = false);
       if (mounted && !_failedOnce) {
         setState(() => _failedOnce = true);
@@ -1192,7 +1195,7 @@ class _MusicChipState extends State<_MusicChip> {
       _doneSub = _player!.onPlayerComplete.listen((_) {
         if (mounted) setState(() => _playing = false);
       });
-      await _player!.play(DeviceFileSource(widget.audioPath!));
+      await _player!.play(rzAudioSource(widget.audioPath!));
       // VERIFY playback really started — async failures otherwise read
       // as "post plays but the audio doesn't".
       await Future.delayed(const Duration(milliseconds: 700));

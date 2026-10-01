@@ -6,10 +6,12 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../data/demo/demo_data.dart';
 import '../../providers/subscription_providers.dart';
 import '../../core/router/app_router.dart';
+import '../../core/utils/rz_upi.dart';
 
-/// FLAREX Sports subscription — plans + Indian payment methods
-/// (Paytm, Google Pay, Navi, UPI, Card) with a simulated checkout:
-/// connect → processing → success → plan activated & persisted.
+/// FLAREX Sports subscription — plans + REAL UPI deep-link checkout:
+/// Pay opens the device's UPI chooser (GPay, PhonePe, Paytm, Navi…), the
+/// user pays inside their own UPI app, then confirms back in FLAREX →
+/// plan activated & persisted.
 class SubscriptionScreen extends ConsumerStatefulWidget {
   const SubscriptionScreen({super.key});
 
@@ -47,26 +49,53 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     ),
   ];
 
+  /// REAL UPI checkout. The Pay button fires a genuine upi://pay intent;
+  /// after the user comes back from their UPI app, they confirm here and
+  /// ONLY THEN the existing activation path runs (purchase + persisted
+  /// receipt). Cancelling credits nothing. (Card in the grid also routes
+  /// through the UPI chooser — UPI is the only on-device payment rail.)
   Future<void> _pay() async {
     setState(() => _processing = true);
-    final app = _method.label;
-    final steps = [
-      'Connecting to $app…',
-      'Requesting payment of ${_price(_selected)}…',
-      'Verifying on $app…',
-      'Confirming subscription…',
-    ];
-    for (final s in steps) {
+    final planName = _plans.firstWhere((p) => p.$1 == _selected).$2;
+
+    if (_selected != PlanTier.free) {
+      final amount = _selected == PlanTier.pro ? 99.0 : 499.0;
+      setState(() => _statusText = 'Opening your UPI app…');
+      final launched = await RzUpi.pay(
+        amountInRupees: amount,
+        note: 'FLAREX $planName',
+        context: context,
+      );
       if (!mounted) return;
-      setState(() => _statusText = s);
-      await Future.delayed(const Duration(milliseconds: 850));
+      if (!launched) {
+        setState(() {
+          _processing = false;
+          _statusText = '';
+        });
+        return;
+      }
+      setState(() => _statusText = 'Complete the payment in your UPI app…');
+      final paid = await RzUpi.confirmPaid(
+        context,
+        amountLabel: '₹${amount.toStringAsFixed(2)}',
+      );
+      if (!mounted) return;
+      if (!paid) {
+        setState(() {
+          _processing = false;
+          _statusText = '';
+        });
+        return;
+      }
     }
+
+    // Existing activation path — persists the plan locally.
     await ref.read(subscriptionProvider.notifier).purchase(_selected, _method);
     if (!mounted) return;
     // REAL receipt — persisted payment history (plans + coin top-ups).
     if (_selected != PlanTier.free) {
       DemoData.I.paymentHistory.insert(0, {
-        'plan': _plans.firstWhere((p) => p.$1 == _selected).$2,
+        'plan': planName,
         'amount': _selected == PlanTier.pro ? 99 : 499,
         'method': _method.label,
         'at': DateTime.now().toIso8601String(),
@@ -76,7 +105,11 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       _processing = false;
       _statusText = '';
     });
-    snackbar(context, '🎉 Payment successful — plan activated!');
+    snackbar(
+        context,
+        _selected == PlanTier.free
+            ? 'Free plan active'
+            : '🎉 Payment confirmed — plan activated!');
   }
 
   String _fmtDate(String? iso) {
@@ -280,7 +313,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
           const SizedBox(height: 12),
           const Center(
             child: Text(
-              '🔒 Secure checkout · UPI sandbox — no real money is charged',
+              'Secured by UPI · GPay · PhonePe · Paytm · Navi',
               style: TextStyle(color: RzColors.textTertiary, fontSize: 10.5),
             ),
           ),

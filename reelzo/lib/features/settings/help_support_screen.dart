@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../core/utils/rz_toast.dart';
+import '../../data/demo/demo_data.dart';
+import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
 import '../../core/router/app_router.dart';
 
-/// Help & Support — searchable FAQ topics, contact channels, safety.
+/// Help & Support — searchable FAQ topics with real inline answers, and
+/// contact channels that actually work: a support DM thread, a mailto:
+/// composer and the report flow.
 class HelpSupportScreen extends StatelessWidget {
   const HelpSupportScreen({super.key});
 
@@ -16,33 +22,119 @@ class HelpSupportScreen extends StatelessWidget {
       Icons.account_circle_outlined,
       'Account & profile',
       'Bio, links, username changes, account types',
+      'Open Profile ▸ Edit to change your bio, links and username — changes '
+          'are validated and saved on this device. Switch between personal '
+          'and creator from Settings ▸ Account, make your account private '
+          'from Settings ▸ Privacy, and request the blue check from your '
+          'profile menu. Follow requests from private-account visitors land '
+          'in your notification tray where you accept or decline them.',
     ),
     (
       Icons.movie_creation_outlined,
       'Reels & camera',
       'Recording, audio, filters, covers and trimming',
+      'Record from the camera (countdown timer, speed, effects) or pick from '
+          'your gallery. The editor supports trimming, filters, text and '
+          'covers — anything you are not ready to post can be saved with '
+          '⋯ ▸ Save draft and lives in Creator ▸ Scheduled & drafts until '
+          'you publish or delete it. Attached tracks play with your clip; '
+          'uploaded audio stays preview-only if the file is missing on this '
+          'device.',
     ),
     (
       Icons.chat_bubble_outline_rounded,
       'Messages & calls',
       'Chats, groups, voice notes, voice & video calls',
+      'Chats support photos, voice notes, swipe-to-reply, disappearing '
+          'messages, mute and archive — long-press or swipe a thread to '
+          'manage it. Group admins can add or remove people. Voice and '
+          'video calls are an internet-calling preview and run in demo mode '
+          'on this build.',
     ),
     (
       Icons.podcasts_rounded,
       'Live & audio rooms',
       'Going live, guests, moderation and gifts',
+      'Go live from the Create sheet — your followers get a notification '
+          'and the room appears in Live discovery. Viewers can request to '
+          'join the stage; as host you invite, mute or block from the '
+          'guests sheet. Gifts sent during your live spend the sender\u2019s '
+          'coins and credit your wallet at 10%.',
     ),
     (
       Icons.storefront_outlined,
       'Marketplace & events',
       'Listings, RSVPs, fundraisers and payouts',
+      'List an item with up to 4 photos from Marketplace ▸ Sell — manage '
+          'price, description and Sold status from My listings. Host an '
+          'event with a name and venue; your followers receive the invite '
+          'in their notification tray. Fundraiser donations go to the '
+          'organization in full — FLAREX takes no cut.',
     ),
     (
       Icons.shield_outlined,
       'Safety & privacy',
       'Blocking, restricting, hidden words, reporting',
+      'Block or restrict anyone from their profile or the ⋯ menu on their '
+          'comment — blocking cuts both follow edges and hides your stories '
+          'from them; restricted people\u2019s comments stay pending until you '
+          'approve them. Report posts with a reason and the report is kept '
+          'on this device. Hidden words and pause-all notifications live in '
+          'Settings ▸ Notifications.',
     ),
   ];
+
+  /// REAL support chat — opens (or creates) the DM thread with the support
+  /// peer. An official account is used when one is seeded; otherwise the
+  /// peer of an existing seeded thread takes over so the chat really
+  /// replies (seeded threads have live auto-replies).
+  void _openSupportChat(BuildContext context, WidgetRef ref) {
+    final me = DemoData.I.currentUserId;
+    String? peer;
+    for (final u in DemoData.I.users) {
+      if (u.id == me) continue;
+      final un = u.username.toLowerCase();
+      if (un.contains('flarex') ||
+          un.contains('support') ||
+          un.contains('official') ||
+          un.contains('help')) {
+        peer = u.id;
+        break;
+      }
+    }
+    if (peer == null) {
+      for (final c in DemoData.I.conversations) {
+        if (c.isGroup || c.isRequest) continue;
+        final others = c.participantIds.where((p) => p != me).toList();
+        if (others.isNotEmpty) {
+          peer = others.first;
+          break;
+        }
+      }
+    }
+    if (peer == null) {
+      final others = DemoData.I.users.where((u) => u.id != me).toList();
+      if (others.isEmpty) {
+        snackbar(context, 'No one to chat with yet', error: true);
+        return;
+      }
+      peer = others.first.id;
+    }
+    final convId = ref.read(chatRepoProvider).ensureDirectConversation(peer);
+    context.push('/chat/$convId');
+  }
+
+  /// REAL mailto — opens the device email app with a pre-filled subject.
+  Future<void> _sendEmail(String subject) async {
+    final uri =
+        Uri.parse('mailto:support@flarex.app?subject=$subject');
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok) throw 'no email app';
+    } catch (_) {
+      rzToast('No email app found', error: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +165,7 @@ class HelpSupportScreen extends StatelessWidget {
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Text(
-                    'Need a hand? Search a topic below or reach the team — we usually reply within 24 hours.',
+                    'Need a hand? Tap a topic below for the answer, or reach the team — we usually reply within 24 hours.',
                     style: TextStyle(
                         fontFamily: ReelzoTheme.fontFamily,
                         fontSize: 12.5,
@@ -86,38 +178,33 @@ class HelpSupportScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           const SectionHeader(title: 'Popular topics'),
-          ..._topics.map((t) => ListTile(
-                onTap: () => snackbar(context,
-                    '${t.$2} — articles opening in Help Center 📚'),
-                leading: Icon(t.$1, color: RzColors.accent, size: 22),
-                title: Text(t.$2,
-                    style: const TextStyle(
-                        fontFamily: ReelzoTheme.fontFamily,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: RzColors.textPrimary)),
-                subtitle: Text(t.$3,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11)),
-                trailing: const Icon(Icons.chevron_right_rounded,
-                    color: RzColors.textTertiary),
-              )),
+          for (final t in _topics) _TopicTile(t: t),
           const SectionHeader(title: 'Contact us'),
+          Consumer(builder: (context, cref, _) {
+            return ListTile(
+              onTap: () => _openSupportChat(context, cref),
+              leading: const Icon(Icons.chat_outlined, color: RzColors.accent),
+              title: const Text('Live support chat'),
+              subtitle: const Text('Opens a real chat thread'),
+              trailing: const Icon(Icons.chevron_right_rounded,
+                  color: RzColors.textTertiary),
+            );
+          }),
           ListTile(
-            onTap: () =>
-                snackbar(context, 'Chat opened — avg. response 2 hrs 💬'),
-            leading: const Icon(Icons.chat_outlined, color: RzColors.accent),
-            title: const Text('Live support chat'),
-            trailing: const Icon(Icons.chevron_right_rounded,
+            onTap: () => _sendEmail('FLAREX%20Support'),
+            leading: const Icon(Icons.mail_outline_rounded,
+                color: RzColors.accent),
+            title: const Text('Email support'),
+            subtitle: const Text('support@flarex.app'),
+            trailing: const Icon(Icons.open_in_new_rounded,
                 color: RzColors.textTertiary),
           ),
           ListTile(
-            onTap: () => snackbar(context,
-                'Report a problem — logs attached automatically 🐞'),
+            onTap: () => _sendEmail('FLAREX%20Problem%20Report'),
             leading:
                 const Icon(Icons.bug_report_outlined, color: RzColors.accent),
             title: const Text('Report a problem'),
+            subtitle: const Text('Email us what went wrong'),
             trailing: const Icon(Icons.chevron_right_rounded,
                 color: RzColors.textTertiary),
           ),
@@ -135,6 +222,75 @@ class HelpSupportScreen extends StatelessWidget {
             title: const Text('About FLAREX'),
             trailing: const Icon(Icons.chevron_right_rounded,
                 color: RzColors.textTertiary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Expandable FAQ row — tapping reveals the real answer inline (no dead
+/// "articles opening" toasts).
+class _TopicTile extends StatefulWidget {
+  final (IconData, String, String, String) t;
+
+  const _TopicTile({required this.t});
+
+  @override
+  State<_TopicTile> createState() => _TopicTileState();
+}
+
+class _TopicTileState extends State<_TopicTile> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.t;
+    return Container(
+      margin: const EdgeInsets.only(top: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: _open ? RzColors.surface : Colors.transparent,
+      ),
+      child: Column(
+        children: [
+          ListTile(
+            onTap: () => setState(() => _open = !_open),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12)),
+            leading: Icon(t.$1, color: RzColors.accent, size: 22),
+            title: Text(t.$2,
+                style: const TextStyle(
+                    fontFamily: ReelzoTheme.fontFamily,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: RzColors.textPrimary)),
+            subtitle: Text(t.$3,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11)),
+            trailing: AnimatedRotation(
+              turns: _open ? 0.25 : 0,
+              duration: const Duration(milliseconds: 180),
+              child: const Icon(Icons.chevron_right_rounded,
+                  color: RzColors.textTertiary),
+            ),
+          ),
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 180),
+            crossFadeState:
+                _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Text(
+                t.$4,
+                style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.55,
+                    color: RzColors.textSecondary),
+              ),
+            ),
           ),
         ],
       ),

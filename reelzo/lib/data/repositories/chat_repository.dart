@@ -18,6 +18,10 @@ abstract class ChatRepository {
   Conversation conversationById(String id);
   Future<void> sendMessage(
       String convId, Message message, DisappearAfter disappear);
+  /// Appends a call-type message (delivered state) after a call ends —
+  /// the chat list preview shows '📞 Call'. No bot reply to call entries.
+  Future<void> sendCallLog(
+      {required String convId, required bool video, required int secs});
   Future<void> react(String convId, String messageId, String emoji);
   Future<void> setTyping(String convId, bool typing);
   Future<void> acceptRequest(String convId);
@@ -74,10 +78,17 @@ class ChatRepositoryImpl implements ChatRepository {
           .where((m) => !c.hiddenForMe.contains(m.id))
           .toList());
 
-  /// Seeded dataset threads (cv01…) keep the alive-demo behaviour
-  /// (auto-reply + read receipts). Threads the USER creates (cv_…) behave
-  /// honestly: delivered, no bot replies, no fake reads.
-  bool _isSimulated(String convId) => !convId.startsWith('cv_');
+  /// Threads whose PEER is a real demo-dataset member keep the alive-demo
+  /// behaviour (auto-reply + read receipts) — whether the thread was seeded
+  /// or created by the user. Threads with no demo members behave honestly:
+  /// delivered, no bot replies for rooms without real members.
+  bool _isSimulated(String convId) {
+    final c = _conv(convId);
+    final known = DemoData.I.users;
+    return c.participantIds
+        .where((p) => p != _meId)
+        .any((p) => known.any((u) => u.id == p));
+  }
 
   @override
   String ensureDirectConversation(String userId) {
@@ -210,6 +221,37 @@ class ChatRepositoryImpl implements ChatRepository {
         _groupEcho(convId);
       } else {
         _autoReply(convId);
+      }
+    });
+  }
+
+  @override
+  Future<void> sendCallLog(
+      {required String convId, required bool video, required int secs}) async {
+    if (!_demo) return;
+    final mm = (secs ~/ 60).toString().padLeft(2, '0');
+    final ss = (secs % 60).toString().padLeft(2, '0');
+    final c = _conv(convId);
+    final msg = Message(
+      id: 'm_${const Uuid().v4().substring(0, 8)}',
+      senderId: _meId,
+      type: MessageType.call,
+      text: video ? '📞 Video call · $mm:$ss' : '📞 Voice call · $mm:$ss',
+      minutesAgo: 0,
+      status: MessageStatus.sent,
+      disappear: DisappearAfter.off,
+    );
+    _replace(c.copyWith(messages: [...c.messages, msg]));
+    _bump(convId);
+    // Honest delivered tick — no bot reply to a call entry.
+    Future.delayed(const Duration(milliseconds: 600), () {
+      final c2 = _conv(convId);
+      final list = [...c2.messages];
+      final idx = list.indexWhere((m) => m.id == msg.id);
+      if (idx >= 0) {
+        list[idx] = list[idx].copyWith(status: MessageStatus.delivered);
+        _replace(c2.copyWith(messages: list));
+        _bump(convId);
       }
     });
   }

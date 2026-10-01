@@ -405,7 +405,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: Text(
-                          'Camera unavailable — using demo viewfinder',
+                          'Camera unavailable — check permissions in Settings',
                           style: TextStyle(
                               color: Colors.white54, fontSize: 10.5)),
                     ),

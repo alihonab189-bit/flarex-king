@@ -8,7 +8,7 @@ import '../../core/theme/reelzo_theme.dart';
 ///
 /// Full-screen document with ~10 short sections describing how FLAREX the
 /// app actually behaves: device-local accounts, content ownership, on-device
-/// data, conduct, sandbox subscriptions.
+/// data, conduct, real UPI deep-link payments.
 void openTermsReader(BuildContext context) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => const TermsScreen()),
@@ -18,8 +18,8 @@ void openTermsReader(BuildContext context) {
 class TermsScreen extends StatelessWidget {
   const TermsScreen({super.key});
 
-  static const String _version = '2.2.0';
-  static const String _updated = 'February 2025';
+  static const String _version = '2.7.0';
+  static const String _updated = 'October 2026';
 
   static const List<(String, String)> _sections = [
     (
@@ -82,10 +82,15 @@ class TermsScreen extends StatelessWidget {
     (
       '8. Coins, gifts & subscriptions',
       'FLAREX coins are an in-app balance used for live gifts and creator '
-          'support. Subscriptions and checkouts run in a UPI sandbox — no '
-          'real money is charged and no real goods are sold while sandbox '
-          'mode is active. Purchases made in a released, non-sandbox build '
-          'would be governed by the store\u2019s payment terms instead.',
+          'support. When you buy coins or subscribe to FLAREX Sports, '
+          'checkout opens YOUR UPI app — Google Pay, PhonePe, Paytm, Navi '
+          'or any other UPI app installed on this device — and the payment '
+          'happens entirely inside that app. FLAREX never sees or stores '
+          'your bank account, UPI PIN or card details. After paying you '
+          'confirm the purchase in FLAREX: coins are credited and '
+          'subscriptions activate immediately, and a receipt is saved in '
+          'your on-device payment history. If you did not pay, cancel the '
+          'confirmation and nothing is activated.',
     ),
     (
       '9. Health & wellbeing',

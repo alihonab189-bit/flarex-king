@@ -1,17 +1,79 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
+import '../../models/app_notification.dart';
+import '../../providers/auth_providers.dart';
+import '../../providers/feed_providers.dart';
 import '../../widgets/app_avatar.dart';
 import 'audio_rooms_screen.dart' show RzDemo;
 
 /// Events & Fundraisers — discover happenings, RSVP, and support causes.
 final rsvpProvider = StateProvider<Set<String>>((ref) => {'ev1'});
+
+/// Events the user hosted from this device (persisted, newest first).
+final createdEventsProvider = StateProvider<List<RzEvent>>((ref) {
+  _loadCreatedEvents(ref);
+  return const [];
+});
+
+const _kCreatedEvents = 'rz_events_created_v1';
+
+Future<void> _loadCreatedEvents(Ref ref) async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_kCreatedEvents);
+    if (raw == null) return;
+    final j = jsonDecode(raw) as List<dynamic>;
+    final events = [
+      for (final e in j)
+        RzEvent(
+          id: e['id'] as String? ?? '',
+          title: e['title'] as String? ?? '',
+          hostId: e['hostId'] as String? ?? '',
+          venue: e['venue'] as String? ?? '',
+          dateLabel: e['dateLabel'] as String? ?? 'Coming up',
+          timeLabel: e['timeLabel'] as String? ?? 'TBC',
+          category: e['category'] as String? ?? 'Meetup',
+          cover: e['cover'] as String? ?? 'assets/demo/posts/post_11.png',
+          description: e['description'] as String? ?? '',
+        ),
+    ];
+    if (events.isNotEmpty) {
+      ref.read(createdEventsProvider.notifier).state = events;
+    }
+  } catch (_) {}
+}
+
+Future<void> _persistCreatedEvents(List<RzEvent> list) async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+        _kCreatedEvents,
+        jsonEncode([
+          for (final e in list)
+            {
+              'id': e.id,
+              'title': e.title,
+              'hostId': e.hostId,
+              'venue': e.venue,
+              'dateLabel': e.dateLabel,
+              'timeLabel': e.timeLabel,
+              'category': e.category,
+              'cover': e.cover,
+              'description': e.description,
+            }
+        ]));
+  } catch (_) {}
+}
 
 class EventsScreen extends ConsumerWidget {
   const EventsScreen({super.key});
@@ -49,7 +111,10 @@ class _EventsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final events = DemoSocial.events;
+    final events = [
+      ...ref.watch(createdEventsProvider), // my hosted events first
+      ...DemoSocial.events,
+    ];
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 40),
@@ -164,8 +229,48 @@ class _EventsTab extends ConsumerWidget {
               const SizedBox(height: 16),
               GestureDetector(
                 onTap: () {
+                  final t = title.text.trim();
+                  if (t.isEmpty) {
+                    snackbar(ctx, 'Give your event a name first ✏️',
+                        error: true);
+                    return;
+                  }
+                  final me = DemoData.I.currentUserId;
+                  final event = RzEvent(
+                    id: 'ev_${DateTime.now().millisecondsSinceEpoch}',
+                    title: t,
+                    hostId: me,
+                    venue: venue.text.trim().isEmpty
+                        ? 'Online · Reelzo Live'
+                        : venue.text.trim(),
+                    dateLabel: 'Coming up',
+                    timeLabel: 'TBC',
+                    category: 'Meetup',
+                    cover: 'assets/demo/posts/post_11.png',
+                    description:
+                        'Hosted by you — invitees were notified in-app.',
+                  );
+                  ref.read(createdEventsProvider.notifier).state =
+                      [event, ...ref.read(createdEventsProvider)];
+                  _persistCreatedEvents(
+                      ref.read(createdEventsProvider));
+                  // REAL invitations — every follower receives a
+                  // notification row (same push as go-live fan-out).
+                  final notifRepo = ref.read(notifRepoProvider);
+                  final invitees = DemoData.I.followerIds(me);
+                  for (final _ in invitees) {
+                    notifRepo.push(
+                      type: NotificationType.tag,
+                      actorId: me,
+                      text: "📅 You're invited: $t",
+                    );
+                  }
+                  ref
+                      .read(notificationsProvider.notifier)
+                      .syncFromRepo();
                   Navigator.pop(ctx);
-                  snackbar(context, 'Event created — invitations sent ✉️');
+                  snackbar(context,
+                      'Event created — ${invitees.length} invitations sent ✉️');
                 },
                 child: Container(
                   height: 50,

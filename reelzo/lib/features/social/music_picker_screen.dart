@@ -18,12 +18,16 @@ import 'package:uuid/uuid.dart';
 import '../../core/utils/media_picker.dart';
 import '../../core/utils/audio_selection.dart';
 
-/// Music picker — trending sounds + YOUR uploaded tracks. Upload any audio
-/// file from the device; it lands in your library and can be attached to
-/// posts, reels and stories.
+/// Music picker — trending sounds + YOUR uploaded tracks. Every trending /
+/// discover track ships with REAL bundled audio: tap a tile to hear it and
+/// "Use" to attach it to posts, reels and stories (it plays everywhere via
+/// the bundled 'asset:' source). Uploading your own audio still works the
+/// same — it lands in your library with a real file path. Saved-sound
+/// bookmarks are matched back to their bundled track when one exists.
 ///
-/// HONESTY RULE: only tracks with a REAL audio file path can be attached —
-/// demo/trending tracks and saved sound names are preview-only.
+/// HONESTY RULE: only selections with a REAL audio source can be attached —
+/// bundled tracks (asset:) and uploads (file:) both qualify. A saved-sound
+/// name with no matching track stays a bookmark until you find or upload it.
 /// [trackName] (optional) pre-highlights + scrolls to a matching track.
 class MusicPickerScreen extends ConsumerStatefulWidget {
   final String? trackName;
@@ -89,6 +93,22 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // Natural end of ANY preview (bundled track or upload) resets its
+    // tile — one subscription instead of one per play (no pile-up).
+    _audio.onPlayerComplete.listen((_) {
+      if (mounted) {
+        _timer?.cancel();
+        setState(() {
+          playingId = null;
+          _beat = 0;
+        });
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     _search.dispose();
@@ -114,14 +134,6 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
         _beat = 0;
       });
       _startBeat();
-      _audio.onPlayerComplete.listen((_) {
-        if (mounted) {
-          setState(() {
-            playingId = null;
-            _beat = 0;
-          });
-        }
-      });
     } catch (_) {
       if (mounted) {
         rzToast('Could not play "${t.title}"', error: true);
@@ -142,17 +154,39 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
     await _playUpload(t);
   }
 
-  void _toggleDemo(String id) {
-    _timer?.cancel();
-    if (playingId == id) {
+  /// REAL playback of a bundled FLAREX track. Every demo/trending track
+  /// ships inside the APK; AssetSource takes the path WITHOUT the
+  /// 'assets/' prefix — exactly what MusicTrack.asset holds.
+  Future<void> _playDemo(MusicTrack t) async {
+    if (t.asset.isEmpty) {
+      if (mounted) rzToast('Could not play "${t.title}"', error: true);
+      return;
+    }
+    try {
+      await _audio.stop();
+      await _audio.play(AssetSource(t.asset));
+      if (!mounted) return;
+      setState(() {
+        playingId = t.id;
+        _beat = 0;
+      });
+      _startBeat(); // visualizer rides the real audio until it ends
+    } catch (_) {
+      if (mounted) rzToast('Could not play "${t.title}"', error: true);
+    }
+  }
+
+  Future<void> _toggleDemo(MusicTrack t) async {
+    if (playingId == t.id) {
+      await _audio.stop();
+      _timer?.cancel();
       setState(() {
         playingId = null;
         _beat = 0;
       });
       return;
     }
-    setState(() => playingId = id);
-    _startBeat();
+    await _playDemo(t);
   }
 
   @override
@@ -249,64 +283,24 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
               ),
           ],
 
-          // Your saved sounds — reels' "Use this audio" saves here.
-          // HONEST: these are NAME bookmarks without a real audio file, so
-          // Use is disabled — upload your own track to attach real audio.
+          // Your saved sounds — reels' "Use this audio" saves the NAME here.
+          // Names that match a bundled track are REAL again (Use attaches
+          // the bundled audio); anything else stays an honest bookmark.
           if (savedSounds.isNotEmpty) ...[
             _SectionTitle('📌 YOUR SAVED SOUNDS'),
             for (final name in savedSounds)
-              Container(
+              _SavedSoundRow(
                 key: preKey(_isPreselected(name)),
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: RzColors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                      color: _isPreselected(name)
-                          ? RzColors.accent
-                          : RzColors.stroke),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.bookmark_rounded,
-                        size: 20, color: RzColors.brandPink),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: RzColors.textPrimary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 2),
-                          const Text(
-                              'Preview only — upload your own to use it',
-                              style: TextStyle(
-                                  fontSize: 9.5,
-                                  color: RzColors.textTertiary)),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: RzColors.stroke),
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                      child: const Text('Use',
-                          style: TextStyle(
-                              color: RzColors.textTertiary,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800)),
-                    ),
-                  ],
-                ),
+                highlighted: _isPreselected(name),
+                name: name,
+                match: _matchSavedTrack(name),
+                onUse: () {
+                  final t = _matchSavedTrack(name);
+                  if (t == null) return;
+                  _useAudio(PickedAudio(
+                      title: '🎵 ${t.title} — ${t.artist}',
+                      path: 'asset:${t.asset}'));
+                },
               ),
           ],
 
@@ -412,6 +406,26 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
     context.pop(sel.encode());
   }
 
+  /// Fuzzy-match a saved-sound name back to a bundled MusicTrack. Strips
+  /// the '🎵 ' prefix and any ' — artist' suffix, then matches
+  /// case-insensitively in EITHER direction (name in title or title in
+  /// name). No match = the bookmark stays honest (Use disabled).
+  MusicTrack? _matchSavedTrack(String name) {
+    var n = name.trim();
+    while (n.startsWith('🎵')) {
+      n = n.substring(1).trim();
+    }
+    final dash = n.indexOf('—');
+    if (dash > 0) n = n.substring(0, dash).trim();
+    if (n.isEmpty) return null;
+    final q = n.toLowerCase();
+    for (final t in DemoSocial.musicTracks) {
+      final title = t.title.toLowerCase();
+      if (title.contains(q) || q.contains(title)) return t;
+    }
+    return null;
+  }
+
   Widget _SectionTitle(String s) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         child: Text(s,
@@ -444,9 +458,9 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
       ),
       child: Row(
         children: [
-          // Cover + play (demo tracks animate the visualizer)
+          // Cover + play — demo tracks now play their REAL bundled audio
           GestureDetector(
-            onTap: () => _toggleDemo(t.id),
+            onTap: () => _toggleDemo(t),
             child: Container(
               width: 48,
               height: 48,
@@ -488,11 +502,6 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
                 Text('${t.artist} · ${RzFormatters.compact(t.uses)} reels · ${t.secs}s',
                     style: const TextStyle(
                         fontSize: 10.5, color: RzColors.textSecondary)),
-                // HONEST: demo/trending tracks have no real audio file.
-                const SizedBox(height: 2),
-                const Text('Preview only — upload your own to use it',
-                    style: TextStyle(
-                        fontSize: 9.5, color: RzColors.textTertiary)),
                 const SizedBox(height: 8),
                 // Waveform
                 SizedBox(
@@ -520,19 +529,113 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          // Disabled Use — demo tracks carry no REAL audio file, so they
-          // can't be attached to posts/reels/stories (upload instead).
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              border: Border.all(color: RzColors.stroke),
-              borderRadius: BorderRadius.circular(100),
+          // REAL Use — bundled tracks carry their audio inside the APK, so
+          // they attach to posts/reels/stories just like uploads do.
+          GestureDetector(
+            onTap: t.asset.isEmpty
+                ? null
+                : () => _useAudio(PickedAudio(
+                    title: '🎵 ${t.title} — ${t.artist}',
+                    path: 'asset:${t.asset}')),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                gradient: t.asset.isEmpty ? null : RzColors.brandGradient,
+                border: t.asset.isEmpty
+                    ? Border.all(color: RzColors.stroke)
+                    : null,
+                borderRadius: BorderRadius.circular(100),
+              ),
+              child: Text('Use',
+                  style: TextStyle(
+                      color: t.asset.isEmpty
+                          ? RzColors.textTertiary
+                          : Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800)),
             ),
-            child: const Text('Use',
-                style: TextStyle(
-                    color: RzColors.textTertiary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// A saved-sound bookmark row. When the name matches a bundled track the
+/// Use pill is REAL (attaches the bundled audio); otherwise it stays a
+/// disabled bookmark that says exactly what it is — no fake attachment.
+class _SavedSoundRow extends StatelessWidget {
+  final String name;
+  final MusicTrack? match;
+  final VoidCallback onUse;
+  final bool highlighted;
+
+  const _SavedSoundRow({
+    super.key,
+    required this.name,
+    required this.match,
+    required this.onUse,
+    this.highlighted = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = match;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: RzColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: highlighted ? RzColors.accent : RzColors.stroke),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.bookmark_rounded,
+              size: 20, color: RzColors.brandPink),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: RzColors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(
+                    t != null
+                        ? '${t.artist} · ${t.secs}s — tap Use'
+                        : 'Sound bookmark — find or upload the track to use it',
+                    style: const TextStyle(
+                        fontSize: 9.5, color: RzColors.textTertiary)),
+              ],
+            ),
+          ),
+          GestureDetector(
+            onTap: t == null ? null : onUse,
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                gradient: t != null ? RzColors.brandGradient : null,
+                border: t == null ? Border.all(color: RzColors.stroke) : null,
+                borderRadius: BorderRadius.circular(100),
+              ),
+              child: Text('Use',
+                  style: TextStyle(
+                      color: t != null
+                          ? Colors.white
+                          : RzColors.textTertiary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800)),
+            ),
           ),
         ],
       ),

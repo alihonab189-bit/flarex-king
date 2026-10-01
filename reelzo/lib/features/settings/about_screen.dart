@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -13,7 +14,7 @@ import 'terms_screen.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String _version = '2.6.0';
+  static const String _version = '2.7.0';
   static const String _build = '13';
 
   Future<void> _openWebsite(BuildContext context) async {
@@ -28,6 +29,20 @@ class AboutScreen extends StatelessWidget {
       if (context.mounted) {
         snackbar(context, 'flarex.app copied to clipboard 🔗');
       }
+    }
+  }
+
+  /// Rate row — opens the Play Store listing (external app); when no
+  /// store/browser is available the request is shared instead so the user
+  /// always gets a working path (Share sheet is a real device surface).
+  Future<void> _rateApp(BuildContext context) async {
+    try {
+      final ok = await launchUrl(
+          Uri.parse('https://play.google.com/store/apps'),
+          mode: LaunchMode.externalApplication);
+      if (!ok) throw 'not launched';
+    } catch (_) {
+      await Share.share('Rate FLAREX ⭐ https://flarex.app');
     }
   }
 
@@ -110,7 +125,8 @@ class AboutScreen extends StatelessWidget {
             leading:
                 const Icon(Icons.favorite_outline_rounded, color: RzColors.accent),
             title: const Text('Rate FLAREX on Play Store'),
-            onTap: () => snackbar(context, 'Thanks for the love! ⭐⭐⭐⭐⭐'),
+            subtitle: const Text('Opens the store — or shares the link'),
+            onTap: () => _rateApp(context),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

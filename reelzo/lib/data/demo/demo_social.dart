@@ -137,6 +137,7 @@ class MusicTrack {
   final int secs;
   final bool trending;
   final List<double> waves; // normalized 0..1 waveform bars
+  final String asset; // REAL bundled audio ('music/xxx.wav') — every track plays
 
   const MusicTrack({
     required this.id,
@@ -146,6 +147,7 @@ class MusicTrack {
     this.secs = 30,
     this.trending = false,
     this.waves = const [],
+    this.asset = '',
   });
 }
 
@@ -179,6 +181,13 @@ class ScheduledPost {
   final String publishAt;
   final bool isDraft;
 
+  /// REAL scheduling — epoch ms when this item should auto-publish.
+  /// 0 = legacy seed (display label only; never auto-published).
+  final int publishAtMs;
+
+  /// 'scheduled' | 'published' | 'draft' — tracked by SchedulerNotifier.
+  final String status;
+
   const ScheduledPost({
     required this.id,
     required this.kind,
@@ -186,7 +195,52 @@ class ScheduledPost {
     required this.image,
     required this.publishAt,
     this.isDraft = false,
+    this.publishAtMs = 0,
+    this.status = 'scheduled',
   });
+
+  ScheduledPost copyWith({
+    String? id,
+    String? kind,
+    String? caption,
+    String? image,
+    String? publishAt,
+    bool? isDraft,
+    int? publishAtMs,
+    String? status,
+  }) =>
+      ScheduledPost(
+        id: id ?? this.id,
+        kind: kind ?? this.kind,
+        caption: caption ?? this.caption,
+        image: image ?? this.image,
+        publishAt: publishAt ?? this.publishAt,
+        isDraft: isDraft ?? this.isDraft,
+        publishAtMs: publishAtMs ?? this.publishAtMs,
+        status: status ?? this.status,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind,
+        'caption': caption,
+        'image': image,
+        'publishAt': publishAt,
+        'isDraft': isDraft,
+        'publishAtMs': publishAtMs,
+        'status': status,
+      };
+
+  static ScheduledPost fromJson(Map<String, dynamic> j) => ScheduledPost(
+        id: j['id'] as String? ?? '',
+        kind: j['kind'] as String? ?? 'Post',
+        caption: j['caption'] as String? ?? '',
+        image: j['image'] as String? ?? '',
+        publishAt: j['publishAt'] as String? ?? '',
+        isDraft: j['isDraft'] as bool? ?? false,
+        publishAtMs: (j['publishAtMs'] as num?)?.toInt() ?? 0,
+        status: j['status'] as String? ?? 'scheduled',
+      );
 }
 
 class DemoSocial {
@@ -505,6 +559,8 @@ class DemoSocial {
           artist: 'Aurthohin Beats',
           uses: 128400,
           trending: true,
+          secs: 35,
+          asset: 'music/track_01_neon_drive.wav',
           waves: [0.2, 0.5, 0.8, 0.4, 0.9, 0.6, 0.3, 0.7, 0.95, 0.5, 0.4, 0.8, 0.35, 0.65, 0.9, 0.45],
         ),
         const MusicTrack(
@@ -513,6 +569,8 @@ class DemoSocial {
           artist: 'Chai Beats',
           uses: 88210,
           trending: true,
+          secs: 47,
+          asset: 'music/track_02_mumbai_nights.wav',
           waves: [0.4, 0.35, 0.5, 0.45, 0.6, 0.4, 0.55, 0.5, 0.45, 0.6, 0.4, 0.5, 0.45, 0.55, 0.4, 0.5],
         ),
         const MusicTrack(
@@ -520,6 +578,8 @@ class DemoSocial {
           title: 'Brishti Hote Chai',
           artist: 'Nodi Rhymes',
           uses: 64120,
+          secs: 40,
+          asset: 'music/track_09_rainy_lofi.wav',
           waves: [0.7, 0.3, 0.85, 0.4, 0.6, 0.95, 0.35, 0.75, 0.5, 0.9, 0.45, 0.7, 0.3, 0.8, 0.55, 0.65],
         ),
         const MusicTrack(
@@ -528,6 +588,8 @@ class DemoSocial {
           artist: 'Stadium Crew',
           uses: 201900,
           trending: true,
+          secs: 30,
+          asset: 'music/track_05_stadium_anthem.wav',
           waves: [0.9, 0.6, 0.95, 0.7, 0.85, 0.5, 0.9, 0.75, 0.95, 0.6, 0.85, 0.7, 0.9, 0.65, 0.8, 0.95],
         ),
         const MusicTrack(
@@ -535,6 +597,8 @@ class DemoSocial {
           title: 'Campus Diary (slowed)',
           artist: 'Notebook Tapes',
           uses: 42870,
+          secs: 40,
+          asset: 'music/track_04_chandni_melody.wav',
           waves: [0.3, 0.45, 0.35, 0.55, 0.4, 0.3, 0.5, 0.42, 0.38, 0.5, 0.35, 0.45, 0.4, 0.52, 0.36, 0.48],
         ),
         const MusicTrack(
@@ -542,6 +606,9 @@ class DemoSocial {
           title: 'Wedding Season Bhangra',
           artist: 'DJ Biye',
           uses: 156300,
+          trending: true,
+          secs: 38,
+          asset: 'music/track_07_desi_bass.wav',
           waves: [0.8, 0.9, 0.7, 0.95, 0.8, 0.9, 0.75, 0.85, 0.9, 0.7, 0.95, 0.8, 0.85, 0.9, 0.75, 0.9],
         ),
         const MusicTrack(
@@ -549,6 +616,8 @@ class DemoSocial {
           title: 'Rainy Window ASMR',
           artist: 'Ambient BD',
           uses: 22100,
+          secs: 38,
+          asset: 'music/track_10_rainy_asmr.wav',
           waves: [0.2, 0.3, 0.25, 0.35, 0.22, 0.3, 0.28, 0.33, 0.25, 0.3, 0.24, 0.32, 0.26, 0.3, 0.28, 0.3],
         ),
         const MusicTrack(
@@ -556,7 +625,28 @@ class DemoSocial {
           title: 'Metro Ride Synthwave',
           artist: 'MRT Lines',
           uses: 38440,
+          secs: 37,
+          asset: 'music/track_06_retro_radio.wav',
           waves: [0.5, 0.7, 0.55, 0.8, 0.6, 0.75, 0.5, 0.7, 0.65, 0.8, 0.55, 0.7, 0.6, 0.75, 0.5, 0.7],
+        ),
+        const MusicTrack(
+          id: 'mu9',
+          title: 'Dhoom Beat',
+          artist: 'Trap Adda',
+          uses: 76500,
+          trending: true,
+          secs: 27,
+          asset: 'music/track_03_dhoom_beat.wav',
+          waves: [0.6, 0.95, 0.4, 0.9, 0.55, 0.85, 0.35, 0.95, 0.6, 0.8, 0.45, 0.9, 0.5, 0.85, 0.4, 0.95],
+        ),
+        const MusicTrack(
+          id: 'mu10',
+          title: 'Cloud Chill',
+          artist: 'Skyroom',
+          uses: 31050,
+          secs: 50,
+          asset: 'music/track_08_cloud_chill.wav',
+          waves: [0.3, 0.4, 0.3, 0.5, 0.35, 0.45, 0.3, 0.4, 0.32, 0.48, 0.36, 0.42, 0.3, 0.46, 0.34, 0.4],
         ),
       ];
 

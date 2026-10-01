@@ -1,13 +1,16 @@
 import 'dart:convert';
 
+import 'package:audioplayers/audioplayers.dart';
+
 /// A music/sound selection that carries the REAL audio file path when one
-/// exists (user uploads). Demo tracks have no file — path is null.
+/// exists (user uploads or bundled FLAREX tracks). Demo tracks ship with
+/// REAL bundled audio — every sound in the picker actually plays.
 ///
 /// Encoded as a short JSON string so it can travel through go_router
 /// `pop<T>(String)` results and StateProviders unchanged.
 class PickedAudio {
   final String title; // display name (may include the 🎵 prefix)
-  final String? path; // absolute file path of the REAL audio, or null
+  final String? path; // absolute file path OR 'asset:<bundle path>'
 
   const PickedAudio({required this.title, this.path});
 
@@ -25,4 +28,14 @@ class PickedAudio {
   }
 
   bool get hasFile => path != null && path!.isNotEmpty;
+}
+
+/// Source factory for EVERY attached-track player in the app.
+/// - 'asset:<path>' → bundled audio shipped inside the APK (FLAREX tracks)
+/// - anything else  → a real file on disk (user uploads, recordings)
+Source rzAudioSource(String path) {
+  if (path.startsWith('asset:')) {
+    return AssetSource(path.substring(6)); // audioplayers expects no 'assets/' prefix
+  }
+  return DeviceFileSource(path);
 }

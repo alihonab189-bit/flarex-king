@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../core/utils/audio_selection.dart';
 import '../../data/demo/demo_data.dart';
 import '../../models/app_notification.dart';
 import '../../models/message_model.dart';
@@ -234,7 +235,10 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
       final match = tracks.where((t) => music.contains(t.title)).firstOrNull;
       path = match?.path;
     }
-    if (path == null || !File(path).existsSync()) {
+    // Fail FAST on a vanished device file; bundled FLAREX tracks
+    // ('asset:...') ship inside the APK — they can't vanish.
+    final isBundled = path != null && path.startsWith('asset:');
+    if (path == null || (!isBundled && !File(path).existsSync())) {
       _storyMusicFail();
       if (path == null) {
         snackbar(context, 'Add this sound from the Music picker to hear it');
@@ -246,7 +250,7 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
       // NEVER fight the story video's audio for focus — coexist instead.
       await _musicPlayer!.setAudioContext(
           AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
-      await _musicPlayer!.play(DeviceFileSource(path));
+      await _musicPlayer!.play(rzAudioSource(path));
       // VERIFY it really started — some failures surface only async.
       await Future.delayed(const Duration(milliseconds: 700));
       if (_musicPlayer?.state != PlayerState.playing) {

@@ -141,6 +141,7 @@ class RzStore {
         'saves': r.saves, 'views': r.views, 'liked': r.liked, 'saved': r.saved,
         'location': r.location, 'collabUserId': r.collabUserId, 'isRemix': r.isRemix,
         'filter': r.filter, 'createdAtMs': r.createdAtMs,
+        'trimStartMs': r.trimStartMs, 'trimEndMs': r.trimEndMs,
       };
 
   Map<String, dynamic> _story(StoryGroup g) => {
