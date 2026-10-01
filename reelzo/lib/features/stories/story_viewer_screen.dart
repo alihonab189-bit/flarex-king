@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -44,6 +45,10 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
   final _progressCtl = StreamController<double>.broadcast();
   AudioPlayer? _musicPlayer; // reused — never leaks a player per tap
   String? _currentMusicKey;
+  // TRUE when the attached track failed to play — a VIDEO story then
+  // un-mutes its own clip so the story is never silent (and never shows
+  // a black screen with only music).
+  bool _storyMusicFailed = false;
   double _p = 0;
   double _sliderVal = 0.5;
   int? _votedIndex;
@@ -66,8 +71,15 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
     }
     // jump to first unseen
     final firstUnseen = g.items.indexWhere((s) => !s.seen);
-    _group = g;
-    _index = firstUnseen >= 0 ? firstUnseen : 0;
+    // CRITICAL: this runs in a post-frame callback AFTER the first build
+    // (which rendered the loading scaffold because _group was still null).
+    // Without setState the screen NEVER rebuilt — the user saw a black
+    // screen while the timer + music ran ("story screen doesn't come,
+    // only the song plays").
+    setState(() {
+      _group = g;
+      _index = firstUnseen >= 0 ? firstUnseen : 0;
+    });
     ref.read(storiesRepoProvider).markSeen(widget.userId, g.items[_index].id);
     ref.read(storyTrayProvider.notifier).markSeen(widget.userId, g.items[_index].id);
     _runProgress();
@@ -97,7 +109,10 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
     // the timer is only a safety net, so give videos a long window.
     final isVideo = _group?.items[_index].type == StoryType.video;
     final story = _group?.items[_index];
-    if (story != null && mounted) _autoStoryMusic(story);
+    if (story != null && mounted) {
+      setState(() => _storyMusicFailed = false); // fresh attempt per story
+      _autoStoryMusic(story);
+    }
     final dur = isVideo ? const Duration(seconds: 120) : _duration;
     _timer = Timer.periodic(step, (t) {
       if (_paused) return; // hold-to-pause
@@ -207,6 +222,11 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
   /// Story music — plays the REAL attached audio file; falls back to a
   /// title-match inside the user's uploaded library. Focus-free: the
   /// player never competes with the story clip's own ExoPlayer audio.
+  ///
+  /// HARDENED: missing files fail FAST (no 10s prepare-timeout silence),
+  /// playback is verified after start, and any failure flips
+  /// [_storyMusicFailed] so a VIDEO story unmutes its own clip — the
+  /// story is never left as "black screen, only music" or total silence.
   Future<void> _playStoryMusic(String music, {String? audioPath}) async {
     String? path = (audioPath ?? '').isNotEmpty ? audioPath : null;
     if (path == null) {
@@ -214,8 +234,11 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
       final match = tracks.where((t) => music.contains(t.title)).firstOrNull;
       path = match?.path;
     }
-    if (path == null) {
-      snackbar(context, 'Add this sound from the Music picker to hear it');
+    if (path == null || !File(path).existsSync()) {
+      _storyMusicFail();
+      if (path == null) {
+        snackbar(context, 'Add this sound from the Music picker to hear it');
+      }
       return;
     }
     try {
@@ -224,8 +247,25 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
       await _musicPlayer!.setAudioContext(
           AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
       await _musicPlayer!.play(DeviceFileSource(path));
+      // VERIFY it really started — some failures surface only async.
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (_musicPlayer?.state != PlayerState.playing) {
+        _storyMusicFail();
+      }
     } catch (_) {
-      snackbar(context, 'Could not play audio', error: true);
+      _storyMusicFail();
+    }
+  }
+
+  /// Track failed → video stories play their OWN sound instead.
+  void _storyMusicFail() {
+    if (!mounted) return;
+    final story = _group?.items[_index];
+    final needsUnmute = story != null &&
+        story.type == StoryType.video &&
+        (story.audioPath ?? '').isNotEmpty;
+    if (needsUnmute && !_storyMusicFailed) {
+      setState(() => _storyMusicFailed = true);
     }
   }
 
@@ -288,21 +328,28 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
             // Backdrop
             if (story.type == StoryType.video && story.media != null)
               // REAL video story — plays with sound, advances on completion.
-              // When a track is attached the music IS the sound → the clip
-              // renders muted (focus-free track player, no audio war).
-              // Cover stays a plain gradient; the typed caption renders in
-              // the overlay below (no double text while loading).
-              RzVideoPlayer(
-                key: ValueKey(story.media!),
-                src: story.media!,
-                active: true,
-                loop: false,
-                muted: (story.audioPath ?? '').isNotEmpty,
-                onCompleted: _next,
-                cover: _TextStoryBackdrop(token: story.color, text: ''),
+              // When a HEALTHY track is attached the music IS the sound → the
+              // clip renders muted (focus-free track player, no audio war).
+              // If the track failed, the clip UNMUTES so the story is never
+              // silent. The author's pinch-zoom framing is preserved.
+              _framed(
+                story,
+                RzVideoPlayer(
+                  key: ValueKey(story.media!),
+                  src: story.media!,
+                  active: true,
+                  loop: false,
+                  muted: (story.audioPath ?? '').isNotEmpty &&
+                      !_storyMusicFailed,
+                  onCompleted: _next,
+                  cover: _TextStoryBackdrop(token: story.color, text: ''),
+                ),
               )
             else if (story.type == StoryType.photo && story.media != null)
-              RzMediaImage(src: story.media!, fit: BoxFit.cover)
+              _framed(
+                story,
+                RzMediaImage(src: story.media!, fit: BoxFit.cover),
+              )
             else
               _TextStoryBackdrop(token: story.color, text: story.text ?? ''),
 
@@ -596,6 +643,20 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
   String _ago(int mins) {
     if (mins < 60) return '${mins}m';
     return '${mins ~/ 60}h';
+  }
+
+  /// Apply the framing the author captured in the composer (pinch zoom
+  /// + drag). No-op for unframed media.
+  Widget _framed(StoryItem story, Widget child) {
+    if (story.mediaScale == 1.0 && story.mediaDx == 0 && story.mediaDy == 0) {
+      return child;
+    }
+    return ClipRect(
+      child: Transform.translate(
+        offset: Offset(story.mediaDx, story.mediaDy),
+        child: Transform.scale(scale: story.mediaScale, child: child),
+      ),
+    );
   }
 
   void _replyToStory() async {

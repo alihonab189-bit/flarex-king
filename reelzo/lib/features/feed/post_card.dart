@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
@@ -1168,6 +1169,18 @@ class _MusicChipState extends State<_MusicChip> {
   Future<void> _play() async {
     if (_starting) return;
     _starting = true;
+    // Fail FAST on a vanished file — no silent prepare-timeout window
+    // where the post shows neither track nor clip audio.
+    if (!File(widget.audioPath!).existsSync()) {
+      if (mounted) setState(() => _playing = false);
+      if (mounted && !_failedOnce) {
+        setState(() => _failedOnce = true);
+        rzToast('Audio file is missing on this device', error: true);
+      }
+      widget.onTrackFailed?.call();
+      _starting = false;
+      return;
+    }
     try {
       _player ??= AudioPlayer();
       // Focus-free playback — the track must never steal Android audio
@@ -1180,6 +1193,14 @@ class _MusicChipState extends State<_MusicChip> {
         if (mounted) setState(() => _playing = false);
       });
       await _player!.play(DeviceFileSource(widget.audioPath!));
+      // VERIFY playback really started — async failures otherwise read
+      // as "post plays but the audio doesn't".
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (_player?.state != PlayerState.playing) {
+        if (mounted) setState(() => _playing = false);
+        widget.onTrackFailed?.call();
+        return;
+      }
       if (mounted) {
         setState(() {
           _playing = true;

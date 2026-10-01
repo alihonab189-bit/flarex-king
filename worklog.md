@@ -486,3 +486,28 @@ Stage Summary:
 - download/flarex_source_code.zip (252 files, 122 dart, keystore inside) + README.md (v2.4.0 changelog + install + build recipe).
 - Reels: ads every ~4 reels look like normal reels (Sponsored) ✓; reel+audio play together (focus-free + unmute fallback) ✓; post video+music plays track ✓; story video+track no war ✓; WhatsApp refer button on profile ✓.
 - Known trade-offs: APK is arm64-v8a-only this round (32-bit devices would need a dual-ABI rebuild when disk allows); ads are a local catalog (no ad network SDK) with real external CTA links.
+
+---
+Task ID: 16
+Agent: main (Super Z)
+Task: msg12 — "Ads sponsored story reels post live audio ki ki problem ase shob fixed koro abong ki ki missing ase shob add koro / reel play hocche reels er shathe Audio play hocche na / story dewar shomoy photo video ke soto boro kora jacche na / story dekhar jonno story er screen ashchhena shudhu song play hocche" — story viewer black-screen fix + story pinch-zoom framing + reel/post/story audio hardening, ship v2.5.0.
+
+Work Log:
+- ENV: 8th sandbox wipe (flutter/jdk/sdk/keystore gone; workdir binutils gone). setup_env_v3.sh all + pub get. Keystore re-extracted from download/flarex_source_code.zip.
+- AUDIT: found the STORY VIEWER root cause — _start() (post-frame) set _group/_index WITHOUT setState: first build rendered the loading scaffold and the screen never rebuilt while the timer + _autoStoryMusic ran → black screen, song playing ("story er screen ashchhena, shudhu song play hocche"). EXACT match.
+- FIX story viewer: setState in _start; _storyMusicFailed flag — video stories UNMUTE their clip when the attached track fails; _playStoryMusic fail-fast on missing file (File.existsSync) + 700ms playback verification (state != PlayerState.playing → fail path); per-story reset in _runProgress.
+- FEATURE story composer framing: pinch-zoom (0.5–5x) + drag + double-tap reset for photo AND video previews with hint chip; persisted via new StoryItem.mediaScale/mediaDx/mediaDy (+copyWith + rz_store encode/decode, legacy defaults 1/0/0) and re-applied in the viewer via _framed().
+- HARDEN reel audio: _triedMusic one-attempt-per-activation (kills the build→retry hot loop; re-armed on deactivate), file pre-check fail-fast, 700ms play verification, _failMusic → clip unmutes (reel never silent). didUpdateWidget re-arms on page leave.
+- HARDEN post music chip: file pre-check + verify + onTrackFailed (clip unmutes) — same async-failure hole closed.
+- API NOTE: audioplayers PlayerState is an enum — 'playing' is a static constant; must compare (_player.state != PlayerState.playing), instance access is a compile error (3 files hit this, analyzer caught).
+- Analyze: 0 errors (208 pre-existing infos/warnings).
+- BUILD WAR round 4: three 600s timeouts — gradle 9.3.1 transforms refill 2.8G per resume, ENOSPC at 97% each cycle; fix = free ~800M of engine artifacts (x86/x86_64/profile engines, linux-x64, flutter_web_sdk) + jdk jmods and KEEP transforms in place for the final resume → 238.9s ✓ 353.3MB dual-ABI.
+- Strip+sign: rebuilt cross-binutils (Debian 2.44 debs — binutils-aarch64/armhf + libbinutils + libsframe1); strip_sign_v250.sh (ABI-dispatched strip, STORED repack, zipalign -p 4, apksigner v1-v4); removed leaked CameraX x86/x86_64 JNI libs. Verified: apksigner certs OK (SHA-256 95413b3e… same), zipalign -c -p 4 OK, com.reelzo.reelzo 2.5.0 (16), native-code arm64-v8a+armeabi-v7a, 49.5MB.
+- Deliverables: download/Flarex-v2.5.0-release.apk + .idsig, flarex_source_code.zip refreshed (322 files, 123 dart+keystore), README rewritten for v2.5.0.
+
+Stage Summary:
+- Story screen now opens instantly and always shows media or a caption — "only song plays" bug dead (setState root cause).
+- Story photo/video pinch-zoom + drag framing (the explicit msg12 ask) persisted end-to-end.
+- Reel/post/story attached-audio never leaves silence: fail-fast + verified playback + clip-unmute fallback on every track player.
+- Dual-ABI APK again (32-bit devices covered); same cert → in-place update over 2.2.0+.
+- Disk recipe addition: free engine artifacts BEFORE the final build resume and stop deleting 9.3.1 transforms mid-build-cycle (they regen per resume and starve packaging).

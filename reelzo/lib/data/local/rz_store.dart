@@ -150,6 +150,7 @@ class RzStore {
               'text': it.text, 'color': it.color.name, 'music': it.music, 'audioPath': it.audioPath,
               'minutesAgo': it.minutesAgo, 'seen': it.seen, 'views': it.views,
               'archived': it.archived, 'viewers': it.viewers,
+              'mediaScale': it.mediaScale, 'mediaDx': it.mediaDx, 'mediaDy': it.mediaDy,
               'stickers': it.stickers.map(_sticker).toList(),
             }).toList(),
       };
@@ -387,6 +388,9 @@ class RzStore {
         views: im['views'] as int? ?? 0,
         archived: im['archived'] as bool? ?? false,
         viewers: (im['viewers'] as List?)?.cast<String>() ?? const [],
+        mediaScale: (im['mediaScale'] as num?)?.toDouble() ?? 1.0,
+        mediaDx: (im['mediaDx'] as num?)?.toDouble() ?? 0,
+        mediaDy: (im['mediaDy'] as num?)?.toDouble() ?? 0,
         stickers: (im['stickers'] as List?)
                 ?.map((e) => _storySticker(e as Map<String, dynamic>))
                 .toList() ??

@@ -44,6 +44,12 @@ class StoryItem {
   final bool archived;
   final List<String> viewers; // ids of users who saw it (real, once each)
   final List<StorySticker> stickers;
+  /// Photo/video media transform captured in the composer — pinch to zoom
+  /// (small↔big) and drag to reposition. Persisted so the viewer renders
+  /// the story EXACTLY as the author framed it.
+  final double mediaScale;
+  final double mediaDx;
+  final double mediaDy;
 
   const StoryItem({
     required this.id,
@@ -59,6 +65,9 @@ class StoryItem {
     this.archived = false,
     this.viewers = const [],
     this.stickers = const [],
+    this.mediaScale = 1.0,
+    this.mediaDx = 0,
+    this.mediaDy = 0,
   });
 
   StoryItem copyWith({
@@ -75,6 +84,9 @@ class StoryItem {
     List<String>? viewers,
     List<StorySticker>? stickers,
     String? audioPath,
+    double? mediaScale,
+    double? mediaDx,
+    double? mediaDy,
   }) {
     return StoryItem(
       id: id ?? this.id,
@@ -90,6 +102,9 @@ class StoryItem {
       archived: archived ?? this.archived,
       viewers: viewers ?? this.viewers,
       stickers: stickers ?? this.stickers,
+      mediaScale: mediaScale ?? this.mediaScale,
+      mediaDx: mediaDx ?? this.mediaDx,
+      mediaDy: mediaDy ?? this.mediaDy,
     );
   }
 }

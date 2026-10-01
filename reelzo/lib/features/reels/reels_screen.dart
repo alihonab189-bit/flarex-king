@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 
@@ -231,6 +232,9 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
   // TRUE when the attached track failed to play — the clip then plays its
   // OWN sound instead of staying silent (fixes reel✅+audio❌).
   bool _musicFailed = false;
+  // One play ATTEMPT per activation — without this the build→retry loop
+  // re-failed forever on a broken track (and never retried on return).
+  bool _triedMusic = false;
   // Caption link spans (#tag / @name) — recognizers are rebuilt only when
   // the caption changes and disposed with the state (no leaks).
   final _tapGestures = <TapGestureRecognizer>[];
@@ -269,13 +273,28 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
       if (mounted) setState(() => _musicPlaying = false);
       return;
     }
+    if (_triedMusic) return; // one attempt per activation — no hot loop
+    _triedMusic = true;
+    final path = reel.audioPath!;
+    // Fail FAST when the file is gone — never wait out a prepare timeout
+    // in silence (that read as "reel plays, audio doesn't").
+    if (!File(path).existsSync()) {
+      _failMusic();
+      return;
+    }
     try {
       _musicPlayer ??= AudioPlayer();
       // Focus-free playback — NEVER fight the video's ExoPlayer again.
       await _musicPlayer!.setAudioContext(
           AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
-      await _musicPlayer!.play(DeviceFileSource(reel.audioPath!),
+      await _musicPlayer!.play(DeviceFileSource(path),
           volume: muted ? 0.0 : 1.0);
+      // VERIFY playback really started — some failures surface only async.
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (_musicPlayer?.state != PlayerState.playing) {
+        _failMusic();
+        return;
+      }
       if (mounted) {
         setState(() {
           _musicPlaying = true;
@@ -284,19 +303,25 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
       }
     } catch (_) {
       // Track missing/broken → let the clip's own audio take over.
-      if (mounted) {
-        setState(() {
-          _musicPlaying = false;
-          _musicFailed = true;
-        });
-      }
+      _failMusic();
     }
+  }
+
+  void _failMusic() {
+    if (!mounted) return;
+    setState(() {
+      _musicPlaying = false;
+      _musicFailed = true; // the clip UNMUTES — reel is never silent
+    });
   }
 
   @override
   void didUpdateWidget(covariant _ReelPage old) {
     super.didUpdateWidget(old);
     if (old.isActive != widget.isActive) {
+      // Re-arm the single attempt when the page goes away, so coming back
+      // to this reel gives the track one fresh try.
+      if (!widget.isActive) _triedMusic = false;
       _syncMusic();
     } else if (old.muted != widget.muted && _musicPlaying) {
       // Mute toggle must also affect the attached track, not just the clip.

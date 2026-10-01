@@ -34,6 +34,20 @@ class _StoryCreateScreenState extends ConsumerState<StoryCreateScreen> {
   MediaPick? _photo; // real gallery/camera photo OR video → story
   final List<StorySticker> _stickers = [];
 
+  // ── Media framing (Instagram-style): pinch to make the photo/video
+  // bigger or smaller, drag to reposition, double-tap to reset. Saved
+  // with the story so the viewer shows the exact same framing.
+  double _mScale = 1.0;
+  Offset _mOffset = Offset.zero;
+  double? _startScale;
+  Offset? _startFocal;
+  Offset? _startOff;
+
+  void _resetFraming() {
+    _mScale = 1.0;
+    _mOffset = Offset.zero;
+  }
+
   @override
   void dispose() {
     _text.dispose();
@@ -62,6 +76,9 @@ class _StoryCreateScreenState extends ConsumerState<StoryCreateScreen> {
       audioPath: _musicPath,
       minutesAgo: 0,
       stickers: List.of(_stickers), // REAL interactive stickers
+      mediaScale: _photo != null ? _mScale : 1.0,
+      mediaDx: _photo != null ? _mOffset.dx : 0,
+      mediaDy: _photo != null ? _mOffset.dy : 0,
     );
     try {
       // REAL privacy: the close-friends flag persists on the story group,
@@ -231,14 +248,24 @@ class _StoryCreateScreenState extends ConsumerState<StoryCreateScreen> {
   Future<void> _pickPhoto({required bool camera}) async {
     final pick = await RzMediaPicker.photo(
         source: camera ? ImageSource.camera : ImageSource.gallery);
-    if (pick != null) setState(() => _photo = pick);
+    if (pick != null) {
+      setState(() {
+        _photo = pick;
+        _resetFraming();
+      });
+    }
   }
 
   /// Video story — from gallery or camera recording (REAL files).
   Future<void> _pickVideo({required bool camera}) async {
     final pick = await RzMediaPicker.video(
         source: camera ? ImageSource.camera : ImageSource.gallery);
-    if (pick != null) setState(() => _photo = pick);
+    if (pick != null) {
+      setState(() {
+        _photo = pick;
+        _resetFraming();
+      });
+    }
   }
 
   @override
@@ -247,14 +274,49 @@ class _StoryCreateScreenState extends ConsumerState<StoryCreateScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (_photo != null && _photo!.isVideo)
-            RzVideoPlayer(
-              src: _photo!.path,
-              active: true,
-              cover: const _Backdrop(token: ColorToken.midnight),
+          // ── Media layer: pinch-to-zoom + drag-to-move (small ↔ big) ──
+          if (_photo != null)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onScaleStart: (d) {
+                _startScale = _mScale;
+                _startFocal = d.focalPoint;
+                _startOff = _mOffset;
+              },
+              onScaleUpdate: (d) {
+                setState(() {
+                  _mScale = ((_startScale ?? 1.0) * d.scale)
+                      .clamp(0.5, 5.0);
+                  if (_startFocal != null && d.pointerCount > 1 ||
+                      (_startFocal != null && d.scale == 1.0)) {
+                    _mOffset = (_startOff ?? Offset.zero) +
+                        (d.focalPoint - _startFocal!);
+                  }
+                });
+              },
+              onDoubleTapDown: (d) {},
+              onDoubleTap: () =>
+                  setState(() => _resetFraming()),
+              child: ClipRect(
+                child: Transform.translate(
+                  offset: _mOffset,
+                  child: Transform.scale(
+                    scale: _mScale,
+                    child: SizedBox.expand(
+                      child: _photo!.isVideo
+                          ? RzVideoPlayer(
+                              src: _photo!.path,
+                              active: true,
+                              cover: const _Backdrop(
+                                  token: ColorToken.midnight),
+                            )
+                          : RzMediaImage(
+                              src: _photo!.path, fit: BoxFit.cover),
+                    ),
+                  ),
+                ),
+              ),
             )
-          else if (_photo != null)
-            RzMediaImage(src: _photo!.path, fit: BoxFit.cover)
           else
             _Backdrop(token: _color),
           SafeArea(
@@ -340,31 +402,63 @@ class _StoryCreateScreenState extends ConsumerState<StoryCreateScreen> {
 
                 // Text area
                 Expanded(
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 36),
-                      child: TextField(
-                        controller: _text,
-                        maxLines: null,
-                        textAlign: TextAlign.center,
-                        autofocus: true,
-                        style: const TextStyle(
-                            fontFamily: ReelzoTheme.fontFamily,
-                            fontSize: 27,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            height: 1.4,
-                            letterSpacing: -0.4),
-                        decoration: const InputDecoration(
-                          hintText: 'Type something…',
-                          hintStyle: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700),
-                          border: InputBorder.none,
+                  child: Stack(
+                    children: [
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 36),
+                          child: TextField(
+                            controller: _text,
+                            maxLines: null,
+                            textAlign: TextAlign.center,
+                            autofocus: _photo == null,
+                            style: const TextStyle(
+                                fontFamily: ReelzoTheme.fontFamily,
+                                fontSize: 27,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                height: 1.4,
+                                letterSpacing: -0.4),
+                            decoration: const InputDecoration(
+                              hintText: 'Type something…',
+                              hintStyle: TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w700),
+                              border: InputBorder.none,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      // Framing hint — how to make the media small/big.
+                      if (_photo != null)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 12,
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.black38,
+                                  borderRadius: BorderRadius.circular(100),
+                                  border:
+                                      Border.all(color: Colors.white24),
+                                ),
+                                child: const Text(
+                                  'Pinch to resize · Drag to move · Double-tap reset',
+                                  style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
 
