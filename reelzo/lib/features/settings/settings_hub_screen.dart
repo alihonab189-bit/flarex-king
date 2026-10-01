@@ -154,7 +154,7 @@ class SettingsHubScreen extends ConsumerWidget {
           _NavTile(
               icon: Icons.info_outline_rounded,
               label: 'Version',
-              sub: 'FLAREX 2.7.0 (18)',
+              sub: 'FLAREX 2.8.0 (19)',
               onTap: () => context.push('/settings/about')),
 
           _Group('Login'),
@@ -252,7 +252,7 @@ class SettingsHubScreen extends ConsumerWidget {
       final me = ref.read(meProvider);
       final data = {
         'app': 'FLAREX',
-        'version': '2.7.0 (18)',
+        'version': '2.8.0 (19)',
         'exportedAt': DateTime.now().toIso8601String(),
         'user': {
           'id': me.id,

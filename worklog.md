@@ -660,3 +660,23 @@ Stage Summary:
 - FLAREX v2.7.0 (18): fake surface count = 0. Calls/payments/music/trim/schedule/promotions/support/events all behave for real within the device-local honest model.
 - Known trade-offs: UPI confirmation is user-attested (no PG callback without backend); auto-publish runs while app is open; call log entries are outgoing-only (no incoming-call UI).
 - Disk recipe: deleting build/app/intermediates after a successful build frees ~800M pre-sign.
+
+---
+Task ID: 20
+Agent: main (Super Z)
+Task: User: "Apk 2.8.0 ashenai" — 10th sandbox wipe had destroyed the v2.7.0 APK + toolchain; rebuild env, ship v2.8.0.
+
+Work Log:
+- STATE AUDIT: download/ had only source zip + README (v2.7.0 APK gone); /home/z/flutter, /home/z/jdk, /home/z/android-sdk, /home/z/gradle-9.3.1, android/gradlew+wrapper jar, keystore all wiped. Project git intact at v2.7.0 (6887dc1).
+- CODE AUDIT (msg19 queue already satisfied by v2.7.0, verified in source): comments = full-screen page (feed/reels/post detail) with gallery attach → occlusion dead; profile pic persists via documents-dir copy + RzStore users serialization; post autoplay = VisibilityDetector 60% + feedAudioOwnerProvider + track-fail unmute; app icon FLAREX-branded mipmaps; chat media (photo/video/multi-pick/voice) real. Residual "fake/simulated" greps = code comments only, no fake UX.
+- FIXES: stale "simulated payments" doc comment in subscription_providers.dart corrected to real-UPI wording; version bump 2.8.0+19 across pubspec/app_constants/settings_hub (2)/terms/about (build 13→19).
+- ENV REBUILD (setup_env_v3.sh all, ~5min) + Gradle 9.3.1 dist re-download + wrapper regen in empty dir (touch settings.gradle first — Gradle 9 refuses `gradle wrapper` in dirless builds) + keystore re-extracted from source zip (md5 d5b71380… matches).
+- DISK WAR (7th): cold build hit ENOSPC at 100% (mergeReleaseAssets + problems-report). Freed: non-arm engine artifacts (~590M), jdk jmods (~300M), stale build dir (1.6G), pub cache prune (113M, 77 versions) → 2.1G free → BUILD OK 371.4MB in 290.8s. Deleted build/app/intermediates (800M) post-build.
+- BINUTILS: Debian cross-strips re-fetched (binutils-aarch64/armhf 2.40-2 + libbinutils + binutils-common debs → workdir/binutils/rootfs), both `--version` verified.
+- SIGN: strip_sign_v280.sh (sed from v270) → strip by ABI → drop leaked x86 libs → STORED repack → zipalign -f -p 4 → apksigner v1-v4. VERIFY: ZIPALIGN OK; cert SHA-256 95413b3e… unchanged; com.reelzo.reelzo 2.8.0 (19), label FLAREX; 67.3MB + idsig.
+- DELIVER: download/Flarex-v2.8.0-release.apk + .idsig + flarex_source_code.zip (270 files, 23.6MB) + README rewritten for 2.8.0.
+
+Stage Summary:
+- FLAREX v2.8.0 (19) delivered; in-place update over any prior build (same cert).
+- All msg19-era pending items confirmed present in code (occlusion/persistence/autoplay/icon) — no code regressions introduced.
+- Recipe notes: Gradle 9 wrapper gen needs settings.gradle; binutils debs list captured in this log for next wipe.

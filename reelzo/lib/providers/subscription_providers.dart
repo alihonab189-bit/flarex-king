@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// FLAREX Sports subscription — Free (ad-supported) / Pro ₹99 per month /
-/// Season Pass ₹499 for 3 months. Purchases happen through simulated
-/// Indian payment apps (Paytm, Google Pay, Navi, UPI, Card) and the
-/// activation persists locally, so the user's plan survives restarts.
+/// Season Pass ₹499 for 3 months. Purchases open the REAL UPI/payment-app
+/// intent (Paytm, Google Pay, Navi, UPI, Card) and the user attests the
+/// payment; the activation persists locally, so the plan survives restarts.
 enum PlanTier { free, pro, season }
 
 enum PaymentMethod { paytm, gpay, navi, upi, card }
