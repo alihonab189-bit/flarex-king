@@ -33,6 +33,7 @@ import '../../features/profile/user_profile_screen.dart';
 import '../../features/reels/camera_screen.dart';
 import '../../features/reels/reel_editor_screen.dart';
 import '../../features/reels/reels_screen.dart';
+import '../../features/stories/sponsored_story_screen.dart';
 import '../../features/sports/match_viewer_screen.dart';
 import '../../features/sports/sports_screen.dart';
 import '../../features/sports/subscription_screen.dart';
@@ -121,6 +122,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                 video: s.uri.queryParameters['video'] == '1',
               )),
       GoRoute(path: '/story/:userId', builder: (c, s) => StoryViewerScreen(userId: s.pathParameters['userId']!)),
+      // Sponsored story (ads) — full-screen, opened from the tray tile.
+      GoRoute(
+          path: '/sponsored-story',
+          builder: (c, s) => SponsoredStoryScreen(
+              adIndex: int.tryParse(s.uri.queryParameters['i'] ?? '') ?? 0)),
       GoRoute(path: '/story-create', builder: (c, s) => const StoryCreateScreen()),
       GoRoute(path: '/camera', builder: (c, s) => const CameraScreen()),
       GoRoute(path: '/reel-editor', builder: (c, s) => const ReelEditorScreen()),

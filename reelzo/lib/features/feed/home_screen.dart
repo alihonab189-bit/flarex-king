@@ -16,6 +16,7 @@ import '../../providers/subscription_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../widgets/app_avatar.dart';
 import '../../widgets/common.dart';
+import 'post_ads.dart';
 import 'post_card.dart';
 
 /// Home feed — stories tray, Following/For You tabs, post cards.
@@ -30,6 +31,10 @@ class HomeScreen extends ConsumerWidget {
     // Wellness → "Take a break": when pauseFeedsProvider is true the feed
     // body is replaced by a paused panel (the brand bar stays).
     final paused = ref.watch(pauseFeedsProvider);
+    // SPONSORED PLACEMENTS — ads interleave into the post feed every few
+    // organic posts (first after 3, then every 4), rendered exactly like
+    // normal post cards with a Sponsored disclosure.
+    final entries = PostAdCatalog.buildFeed(feed);
 
     return Scaffold(
       body: SafeArea(
@@ -93,11 +98,14 @@ class HomeScreen extends ConsumerWidget {
                 )
               else
                 SliverList.builder(
-                  itemCount: feed.length,
-                  itemBuilder: (context, i) => PostCard(
-                    post: feed[i],
-                    onOpenComments: () => _openComments(context, feed[i].id),
-                  ),
+                  itemCount: entries.length,
+                  itemBuilder: (context, i) => entries[i].isAd
+                      ? SponsoredPostCard(ad: entries[i].ad!)
+                      : PostCard(
+                          post: entries[i].post!,
+                          onOpenComments: () =>
+                              _openComments(context, entries[i].post!.id),
+                        ),
                 ),
             ],
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
@@ -587,6 +595,51 @@ class _StoriesTray extends ConsumerWidget {
               ),
             );
           }),
+          // SPONSORED story tile — full-screen ad, story-style viewer.
+          GestureDetector(
+            onTap: () => context.push(
+                '/sponsored-story?i=${DateTime.now().day % 6}'),
+            child: Container(
+              width: 68,
+              margin: const EdgeInsets.only(left: 12),
+              child: Column(
+                children: [
+                  Container(
+                    width: 60,
+                    height: 60,
+                    padding: const EdgeInsets.all(2.6),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RzColors.brandTriGradient,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.all(2.4),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: RzColors.background,
+                      ),
+                      alignment: Alignment.center,
+                      child: ShaderMask(
+                        shaderCallback: (b) =>
+                            RzColors.brandTriGradient.createShader(b),
+                        child: const Icon(Icons.campaign_rounded,
+                            size: 27, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('Sponsored',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontFamily: ReelzoTheme.fontFamily,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: RzColors.accent)),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

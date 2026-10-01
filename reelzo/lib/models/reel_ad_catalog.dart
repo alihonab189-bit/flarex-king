@@ -75,6 +75,24 @@ class ReelAdCatalog {
     'Festive look, sorted in one tap 💫 #ad',
   ];
 
+  /// Read-only creative view for NON-reel surfaces (sponsored stories,
+  /// live discover) so one campaign looks coherent across the app.
+  static ({String brand, String headline, String sub, String cta,
+      String link, String caption, int creative, int views}) spec(int k) {
+    final i = k % _creatives.length;
+    final s = _creatives[i];
+    return (
+      brand: s.brand,
+      headline: s.headline,
+      sub: s.sub,
+      cta: s.cta,
+      link: s.link,
+      caption: _captions[i],
+      creative: i,
+      views: s.starts,
+    );
+  }
+
   /// Build the sponsored reel for insertion position [k] (0-based among
   /// ads). Rotates the creative catalog deterministically.
   static Reel ad(int k) {

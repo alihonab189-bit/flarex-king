@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/reel_model.dart';
+import '../../widgets/ad_creative.dart';
 import '../social/share_sheet.dart';
 import '../../core/router/app_router.dart';
 
@@ -72,68 +73,17 @@ class _SponsoredReelPageState extends State<SponsoredReelPage> {
     }
   }
 
-  void _adInfo() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: RzColors.backgroundElev,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(RzTheme.rXl)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                const Icon(Icons.campaign_rounded, color: RzColors.accent),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text('Why am I seeing this ad?',
-                      style: TextStyle(
-                          color: RzColors.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
-                          fontFamily: ReelzoTheme.fontFamily)),
-                ),
-              ]),
-              const SizedBox(height: 12),
-              Text(
-                'This is a paid placement from ${ad.adBrand}. FLAREX shows a '
-                'small number of sponsored reels between organic ones to keep '
-                'the app free. Ads never read your private messages or chats.',
-                style: TextStyle(
-                    color: RzColors.textSecondary,
-                    fontSize: 13,
-                    height: 1.5),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: RzColors.accent,
-                      foregroundColor: Colors.white),
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _openCta();
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                  label: Text(ad.adCta,
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  void _adInfo() => showAdInfoSheet(
+        context,
+        brand: ad.adBrand,
+        cta: ad.adCta,
+        link: ad.adLink,
+        placement: 'reels',
+      );
 
   @override
   Widget build(BuildContext context) {
-    final spec = _palette(ad.adCreative);
+    final spec = adPalette(ad.adCreative);
     final liked = _liked;
     return GestureDetector(
       onDoubleTap: () => _like(burst: true),
@@ -141,9 +91,8 @@ class _SponsoredReelPageState extends State<SponsoredReelPage> {
         fit: StackFit.expand,
         children: [
           // ── Ad creative (drawn, animated like a reel) ──
-          _AdCreative(
-            emoji: spec.$1,
-            colors: spec.$2,
+          AdCreative(
+            creativeIndex: ad.adCreative,
             brand: ad.adBrand,
             headline: ad.adHeadline,
             sub: ad.adSub,
@@ -353,172 +302,8 @@ class _SponsoredReelPageState extends State<SponsoredReelPage> {
     );
   }
 
-  (String, List<Color>) _palette(int i) {
-    const emojis = ['🏏', '🛍️', '🍕', '🪙', '✈️', '💄'];
-    const palettes = [
-      [Color(0xFF043927), Color(0xFF0B6E4F), Color(0xFF05261C)],
-      [Color(0xFF3B1D0F), Color(0xFFB45309), Color(0xFF2A1207)],
-      [Color(0xFF3F0D12), Color(0xFFA71D31), Color(0xFF2B090D)],
-      [Color(0xFF0B1B3A), Color(0xFF1D4ED8), Color(0xFF081027)],
-      [Color(0xFF062A30), Color(0xFF0E7490), Color(0xFF041C21)],
-      [Color(0xFF3D0A2E), Color(0xFFBE185D), Color(0xFF2A0720)],
-    ];
-    final k = i % palettes.length;
-    return (emojis[k], palettes[k]);
-  }
 }
 
-class _AdCreative extends StatefulWidget {
-  final String emoji;
-  final List<Color> colors;
-  final String brand;
-  final String headline;
-  final String sub;
-  final bool animate;
-
-  const _AdCreative({
-    required this.emoji,
-    required this.colors,
-    required this.brand,
-    required this.headline,
-    required this.sub,
-    required this.animate,
-  });
-
-  @override
-  State<_AdCreative> createState() => _AdCreativeState();
-}
-
-class _AdCreativeState extends State<_AdCreative>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 5200));
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.animate) _c.repeat(reverse: true);
-  }
-
-  @override
-  void didUpdateWidget(covariant _AdCreative old) {
-    super.didUpdateWidget(old);
-    if (widget.animate && !_c.isAnimating) {
-      _c.repeat(reverse: true);
-    } else if (!widget.animate && _c.isAnimating) {
-      _c.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) {
-        final t = Curves.easeInOut.transform(_c.value);
-        return Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment(-1 + 2 * t, -1),
-              end: Alignment(1 - 2 * t, 1),
-              colors: widget.colors,
-            ),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Slow Ken Burns drift on the hero emoji — the ad "moves"
-              // like a reel without any video asset.
-              Center(
-                child: Transform.scale(
-                  scale: 1.0 + 0.12 * t,
-                  child: Transform.rotate(
-                    angle: 0.06 * (t - 0.5),
-                    child: Opacity(
-                      opacity: 0.92,
-                      child: Text(widget.emoji,
-                          style: TextStyle(
-                              fontSize:
-                                  MediaQuery.of(context).size.width * 0.42)),
-                    ),
-                  ),
-                ),
-              ),
-              // Brand wordmark — top center
-              Positioned(
-                top: 110,
-                left: 0,
-                right: 0,
-                child: Column(
-                  children: [
-                    ShaderMask(
-                      shaderCallback: (b) =>
-                          const LinearGradient(colors: [
-                        Colors.white,
-                        Color(0xFFE9D5FF)
-                      ]).createShader(b),
-                      child: Text(widget.brand.toUpperCase(),
-                          style: const TextStyle(
-                              fontFamily: ReelzoTheme.fontFamily,
-                              fontSize: 30,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 3.5,
-                              color: Colors.white)),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      width: 46,
-                      height: 2.5,
-                      decoration: BoxDecoration(
-                        color: Colors.white70,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // Headline + sub — center-lower
-              Positioned(
-                left: 24,
-                right: 24,
-                bottom: 300,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(widget.headline,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 25,
-                            height: 1.15,
-                            fontWeight: FontWeight.w900,
-                            shadows: [
-                              Shadow(
-                                  blurRadius: 18,
-                                  color: Colors.black45,
-                                  offset: Offset(0, 2))
-                            ])),
-                    const SizedBox(height: 8),
-                    Text(widget.sub,
-                        style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            fontSize: 13.5,
-                            height: 1.4)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
 
 class _RailBtn extends StatelessWidget {
   final IconData icon;

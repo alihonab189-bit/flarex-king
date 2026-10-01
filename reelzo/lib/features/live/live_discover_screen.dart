@@ -5,8 +5,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../models/reel_ad_catalog.dart' show ReelAdCatalog;
 import '../../providers/auth_providers.dart';
 import '../../providers/live_providers.dart';
+import '../../widgets/ad_creative.dart';
 import '../../widgets/common.dart';
 import '../../widgets/app_avatar.dart';
 
@@ -100,10 +102,14 @@ class LiveDiscoverScreen extends ConsumerWidget {
                       height: 210,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
-                        itemCount: lives.length,
+                        // +1 slot = the SPONSORED LIVE card (ads ride inside
+                        // the live carousel like a normal room, Sponsored tag).
+                        itemCount: lives.length + 1,
                         separatorBuilder: (_, __) => const SizedBox(width: 12),
-                        itemBuilder: (context, i) =>
-                            _LiveCard(live: lives[i], wide: i == 0),
+                        itemBuilder: (context, i) => i == 0
+                            ? const _SponsoredLiveCard()
+                            : _LiveCard(
+                                live: lives[i - 1], wide: i == 1),
                       ),
                     ),
                   ),
@@ -139,6 +145,158 @@ class LiveDiscoverScreen extends ConsumerWidget {
                 const SliverToBoxAdapter(child: SizedBox(height: 100)),
               ],
             ),
+    );
+  }
+}
+
+/// SPONSORED LIVE card — rides FIRST in the live-now carousel looking
+/// like a real room (drawn creative, LIVE badge, viewer count) with a
+/// Sponsored disclosure. Tap = the advertiser's real link + ad info.
+class _SponsoredLiveCard extends StatefulWidget {
+  const _SponsoredLiveCard();
+
+  @override
+  State<_SponsoredLiveCard> createState() => _SponsoredLiveCardState();
+}
+
+class _SponsoredLiveCardState extends State<_SponsoredLiveCard> {
+  late final _ad = ReelAdCatalog.spec(DateTime.now().day % 6);
+  bool _infoTapped = false;
+
+  void _adInfo() => showAdInfoSheet(
+        context,
+        brand: _ad.brand,
+        cta: _ad.cta,
+        link: _ad.link,
+        placement: 'live rooms',
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        // Guard: the tap also lands on the info chip — only open the
+        // advertiser when the chip wasn't just pressed.
+        if (_infoTapped) {
+          _infoTapped = false;
+          return;
+        }
+        openAdLink(context, _ad.link);
+      },
+      child: Container(
+        width: 250,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(RzTheme.rLg),
+          border: Border.all(color: RzColors.accent.withValues(alpha: 0.4)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AdCreative(
+              creativeIndex: _ad.creative,
+              brand: _ad.brand,
+              headline: _ad.headline,
+              sub: _ad.sub,
+              animate: true,
+              compact: true,
+            ),
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.35, 1],
+                  colors: [Colors.transparent, Colors.black87],
+                ),
+              ),
+            ),
+            // LIVE badge
+            Positioned(
+              top: 10,
+              left: 10,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  gradient: RzColors.liveGradient,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.podcasts_rounded, size: 12, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text('LIVE',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.8)),
+                  ],
+                ),
+              ),
+            ),
+            // Sponsored chip / viewers
+            Positioned(
+              top: 10,
+              right: 10,
+              child: GestureDetector(
+                onTap: () {
+                  _infoTapped = true;
+                  _adInfo();
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black45,
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.campaign_rounded,
+                          size: 11, color: Colors.white),
+                      const SizedBox(width: 4),
+                      Text(
+                          '${RzFormatters.compact(_ad.views)} watching',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Bottom info
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Sponsored live shopping',
+                      style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 3),
+                  Text('${_ad.brand} · ${_ad.cta}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
