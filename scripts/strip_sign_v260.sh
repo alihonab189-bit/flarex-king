@@ -15,7 +15,7 @@ OUT=/home/z/my-project/download
 FINAL=Flarex-v2.6.0-release.apk
 
 echo "=== 1) strip .so files (dispatch by ABI) ==="
-rm -rf /tmp/rzstrip && mkdir -p /tmp/rzstrip && cd /tmp/rzstrip
+rm -rf /home/z/my-project/workdir/rzstrip && mkdir -p /home/z/my-project/workdir/rzstrip && cd /home/z/my-project/workdir/rzstrip
 unzip -o -q "/home/z/my-project/reelzo/$APK" "lib/*"
 for f in $(find lib -name "*.so"); do
   case "$f" in
