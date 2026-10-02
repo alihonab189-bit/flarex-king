@@ -696,3 +696,17 @@ Work Log:
 
 Stage Summary:
 - App identity is now FLAREX KING end-to-end (launcher label + every in-app surface); in-place update over all prior builds.
+
+---
+Task ID: 22
+Agent: main (Super Z)
+Task: User: "Ki hoilo" — 11th sandbox wipe had again destroyed the v2.8.1 APK + toolchain; full recovery re-delivery.
+
+Work Log:
+- STATE: download/ kept README + source zip; Flarex-v2.8.1 apk+idsig gone; flutter/jdk/sdk/gradle/binutils gone. Git intact at 779413a (v2.8.1 rebrand). No code changes needed — pure re-delivery of the committed v2.8.1.
+- ENV: setup_env_v3.sh all (Flutter now resolves 3.47.6 stable — patch bump, no impact); pub get + prune (freed 463M, 136 versions); Gradle 9.3.1 dist re-downloaded; wrapper regen in workdir/wgen (settings.gradle touch trick); keystore re-extracted (md5 d5b71380… matches); Debian cross-binutils 2.40-2 debs re-extracted.
+- DISK WAR (8th): cold build hit 100% again (modules-2 filestore writes + problems-report + mergeReleaseAssets). Freed non-arm engine (~600M) + jmods (83M) + partial build (1.6G) → 1.9G free → BUILD OK 371.4MB in 303.8s. Intermediates deleted post-build.
+- SIGN: strip_sign_v281.sh → ZIPALIGN OK; cert SHA-256 95413b3e… unchanged; aapt: com.reelzo.reelzo 2.8.1 (20), application-label 'FLAREX KING'. 67.3MB + idsig delivered.
+
+Stage Summary:
+- Flarex-v2.8.1-release.apk re-delivered (FLAREX KING rebrand intact). Env recovery is now a fully scripted repeatable pipeline (~25 min end to end).
