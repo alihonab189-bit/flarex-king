@@ -722,3 +722,18 @@ Work Log:
 
 Stage Summary:
 - download/ = single fresh-named APK; old chat-history files cannot be deleted from the agent side (platform UI). User instructed to tap the newest entry FLAREX-KING-v2.8.1-NEW.apk only; old versions are inert history, not storage blockers on the phone.
+
+---
+Task ID: 25
+Agent: main (Super Z)
+Task: User: "Akhuno asheni" (repeat) — 12th sandbox wipe discovered mid-turn; full recovery + fresh delivery attempt.
+
+Work Log:
+- WIPE AUDIT: sandbox ID changed (c-6abef61c -> c-6abf1cbb). Survived: my-project source+git(dc5b5f2)+scripts+worklog+backup/source-zip. Lost: download/, toolchain, reelzo/.git, keystore file, workdir.
+- RECOVERY: keystore from source zip (md5 d5b71380… OK) -> setup_env_v3.sh (jdk/flutter/sdk/ndk-stub; 600s timeout => run steps separately) -> pub get + prune -> gradle 9.3.1 (moved from workdir to /home/z/gradle-9.3.1) -> wrapper regen in workdir/wgen (touch settings.gradle trick) -> Debian cross-binutils 2.40-2 debs re-fetched (deb.debian.org pool URLs in this log's git commit).
+- BUILD: attempt 1 failed ENOSPC (9th disk war: .gradle transforms 2.6G + partial build). Freed transforms + non-arm engine artifacts (~1G) + jmods + build dir => 5G. Attempt 2 OK 355MB unstripped. Intermediates freed.
+- SIGN: strip_sign_v282.sh (cross-binutils edition; NDK dirs are STUBS symlinked to /usr/bin/strip — useless for ARM!). ZIPALIGN OK; cert SHA-256 95413b3e… unchanged; 2.8.1 (20) FLAREX KING; native-code arm64-v8a armeabi-v7a; 67.3MB -> download/FLAREX-KING-v2.8.1-FINAL.apk.
+- NOTE: NDK stub trap documented — never trust llvm-strip symlink in this env.
+
+Stage Summary:
+- v2.8.1 rebuilt and delivered as FLAREX-KING-v2.8.1-FINAL.apk. Delivery-failure root cause still suspected platform-side (wipe-before-sync or post-compaction file-push breakage). Next: web preview download page as chat-bypass channel.
