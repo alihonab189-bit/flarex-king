@@ -88,9 +88,14 @@ class SessionNotifier extends AsyncNotifier<RzUser?> {
 }
 
 /// Current user stream for UI.
+/// Reactive to profile edits: also watches [usersVersionProvider] so the
+/// profile screen reflects new name/bio/avatar IMMEDIATELY after saving
+/// (the session snapshot alone stays stale until next login).
 final meProvider = Provider<RzUser>((ref) {
+  ref.watch(usersVersionProvider);
   final s = ref.watch(sessionProvider);
-  return s.valueOrNull ?? DemoData.I.me;
+  final id = s.valueOrNull?.id ?? DemoData.I.currentUserId;
+  return DemoData.I.userById(id);
 });
 
 // ── Global bootstrap (loads demo data at splash) ───────────────────────

@@ -7,18 +7,17 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/sports_model.dart';
 import '../../providers/sports_providers.dart';
-import '../../providers/subscription_providers.dart';
 import '../../core/router/app_router.dart';
 
 /// Sports hub — LIVE now, upcoming & results across IPL, football,
-/// kabaddi and hockey. Free (ad-supported) + Pro/Season premium tiers.
+/// kabaddi and hockey. ALL matches FREE (ad-supported) — the paid tier
+/// returns once a merchant account is wired up.
 class SportsScreen extends ConsumerWidget {
   const SportsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final matches = ref.watch(sportsProvider);
-    final sub = ref.watch(subscriptionProvider);
     final live = matches.where((m) => m.status == MatchStatus.live).toList();
     final upcoming = matches
         .where((m) => m.status == MatchStatus.upcoming)
@@ -35,38 +34,6 @@ class SportsScreen extends ConsumerWidget {
                 fontFamily: ReelzoTheme.fontFamily,
                 fontSize: 19,
                 fontWeight: FontWeight.w900)),
-        actions: [
-          GestureDetector(
-            onTap: () => context.push('/subscription'),
-            child: Container(
-              margin: const EdgeInsets.only(right: 16),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                gradient:
-                    sub.isPremium ? null : RzColors.brandGradient,
-                color: sub.isPremium ? RzColors.brandViolet.withValues(alpha: 0.2) : null,
-                borderRadius: BorderRadius.circular(100),
-                border: sub.isPremium
-                    ? Border.all(color: RzColors.accent)
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.workspace_premium_rounded,
-                      size: 14,
-                      color: sub.isPremium ? RzColors.accent : Colors.white),
-                  const SizedBox(width: 5),
-                  Text(sub.isPremium ? sub.planLabel : 'Get Pro ₹99',
-                      style: TextStyle(
-                          color: sub.isPremium ? RzColors.accent : Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800)),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 40),
@@ -88,43 +55,22 @@ class SportsScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        sub.isPremium
-                            ? '${sub.planLabel} active — zero ads 🎉'
-                            : 'Free plan — watch FREE matches (with ads)',
-                        style: const TextStyle(
+                      const Text(
+                        'All matches FREE — supported by ads 📺',
+                        style: TextStyle(
                             color: RzColors.textPrimary,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        sub.isPremium
-                            ? 'All premium matches unlocked · HD · no ad breaks'
-                            : 'Pro ₹99/mo unlocks ALL matches, HD & zero ads',
-                        style: const TextStyle(
+                      const Text(
+                        'Every live match, HD quality — you may see an ad break',
+                        style: TextStyle(
                             color: RzColors.textTertiary, fontSize: 10.5),
                       ),
                     ],
                   ),
                 ),
-                if (!sub.isPremium)
-                  GestureDetector(
-                    onTap: () => context.push('/subscription'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        gradient: RzColors.brandGradient,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Text('Upgrade',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w900)),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -189,8 +135,8 @@ class _MatchCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isPremium = ref.watch(isPremiumProvider);
-    final locked = m.premium && !isPremium;
+    // Subscription is OFF for now — every match plays free (with ads).
+    const locked = false;
 
     return GestureDetector(
       onTap: () => context.push('/match/${m.id}'),
@@ -261,9 +207,7 @@ class _MatchCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(100),
                   ),
                   child: Text(
-                    m.premium
-                        ? (isPremium ? 'PREMIUM ✓' : 'PRO 🔒')
-                        : 'FREE · ADS',
+                    m.premium ? 'HD · ADS' : 'FREE · ADS',
                     style: TextStyle(
                         color: m.premium ? RzColors.brandAmber : RzColors.success,
                         fontSize: 9,
@@ -318,11 +262,11 @@ class _MatchCard extends ConsumerWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                Icon(m.premium && !isPremium
+                Icon(locked
                         ? Icons.lock_rounded
                         : Icons.play_circle_fill_rounded,
                     size: 15,
-                    color: m.premium && !isPremium
+                    color: locked
                         ? RzColors.brandAmber
                         : RzColors.accent),
                 const SizedBox(width: 6),
@@ -330,9 +274,7 @@ class _MatchCard extends ConsumerWidget {
                   child: Text(
                     m.status == MatchStatus.upcoming
                         ? 'Set reminder & watch live'
-                        : m.premium && !isPremium
-                            ? 'Subscribe to watch — Paytm · GPay · Navi'
-                            : 'Watch ${m.premium ? 'in HD, no ads' : 'free (with ads)'}',
+                        : 'Watch free (with ads)',
                     style: const TextStyle(
                         color: RzColors.textSecondary,
                         fontSize: 11,

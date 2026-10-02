@@ -145,7 +145,7 @@ class _SponsoredReelPageState extends State<SponsoredReelPage> {
                     const Icon(Icons.campaign_rounded,
                         size: 12, color: Colors.white),
                     const SizedBox(width: 4),
-                    Text('Sponsored',
+                    Text('Ads',
                         style: TextStyle(
                             color: Colors.white,
                             fontSize: 10.5,
@@ -242,7 +242,7 @@ class _SponsoredReelPageState extends State<SponsoredReelPage> {
                               fontSize: 14)),
                     ),
                     const SizedBox(width: 8),
-                    const Text('· Sponsored',
+                    const Text('· Ads',
                         style: TextStyle(
                             color: Colors.white60,
                             fontSize: 11.5,

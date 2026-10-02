@@ -112,7 +112,7 @@ class ReelAdCatalog {
       views: s.starts * 9,
       liked: false,
       saved: false,
-      location: 'Sponsored',
+      location: 'Ads',
       isSponsored: true,
       adBrand: s.brand,
       adHeadline: s.headline,

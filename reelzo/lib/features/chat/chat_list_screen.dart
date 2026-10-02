@@ -163,8 +163,9 @@ class ChatListScreen extends ConsumerWidget {
                       return _ChatTile(
                         conversation: c,
                         onOpen: () => context.push('/chat/${c.id}'),
-                        onLongPress: () =>
-                            _chatOptions(context, ref, c.id, c.pinned, c.muted),
+                        onLongPress: () => _chatOptions(
+                            context, ref, c.id, c.pinned, c.muted,
+                            isGroup: c.isGroup),
                       );
                     },
                   ),
@@ -310,7 +311,8 @@ class ChatListScreen extends ConsumerWidget {
   }
 
   void _chatOptions(
-      BuildContext context, WidgetRef ref, String id, bool pinned, bool muted) {
+      BuildContext context, WidgetRef ref, String id, bool pinned, bool muted,
+      {bool isGroup = false}) {
     showModalBottomSheet(
       context: context,
       backgroundColor: RzColors.backgroundElev,
@@ -321,6 +323,15 @@ class ChatListScreen extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (isGroup)
+              ListTile(
+                leading: const Icon(Icons.groups_rounded),
+                title: const Text('Group settings · add members'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  context.push('/group-info/$id');
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.push_pin_outlined),
               title: Text(pinned ? 'Unpin chat' : 'Pin chat'),
@@ -404,7 +415,16 @@ class _ChatTile extends ConsumerWidget {
       case MessageType.gif:
         preview = 'GIF';
       case MessageType.share:
-        preview = 'Shared a post';
+        final sm = last.media ?? '';
+        if (sm.startsWith('reel:')) {
+          preview = '🎬 Shared a reel';
+        } else if (sm.startsWith('post:')) {
+          preview = '📸 Shared a post';
+        } else if (sm.isNotEmpty) {
+          preview = '↩️ Story reply';
+        } else {
+          preview = 'Shared a post';
+        }
       case MessageType.call:
         preview = '📞 Call';
       default:

@@ -132,7 +132,7 @@ class SponsoredChip extends StatelessWidget {
             Icon(Icons.campaign_rounded,
                 size: 12, color: onDark ? Colors.white : RzColors.accent),
             const SizedBox(width: 4),
-            Text('Sponsored',
+            Text('Ads',
                 style: TextStyle(
                     color: onDark ? Colors.white : RzColors.textPrimary,
                     fontSize: 10.5,

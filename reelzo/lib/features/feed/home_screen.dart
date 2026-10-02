@@ -628,7 +628,7 @@ class _StoriesTray extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text('Sponsored',
+                  const Text('Ads',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

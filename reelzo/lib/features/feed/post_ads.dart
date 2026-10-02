@@ -243,7 +243,7 @@ class _SponsoredPostCardState extends State<SponsoredPostCard> {
                               color: RzColors.textPrimary,
                               fontSize: 13.5,
                               fontWeight: FontWeight.w800)),
-                      Text('${RzFormatters.timeAgo(ad.minutesAgo)} · Sponsored',
+                      Text('${RzFormatters.timeAgo(ad.minutesAgo)} · Ads',
                           style: const TextStyle(
                               color: RzColors.textTertiary, fontSize: 10.5)),
                     ],

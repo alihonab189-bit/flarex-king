@@ -20,6 +20,7 @@ import '../../data/demo/demo_data.dart';
 import '../../models/message_model.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/chat_providers.dart';
+import '../../providers/reels_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../widgets/app_avatar.dart';
 import '../../widgets/rz_media.dart';
@@ -261,36 +262,44 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    conv.isGroup ? conv.groupName : other!.username,
-                    style: const TextStyle(
-                        fontFamily: ReelzoTheme.fontFamily,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: RzColors.textPrimary),
-                  ),
-                  Text(
-                    conv.isGroup
-                        ? '${conv.participantIds.length} members'
-                        : typing
-                            ? 'typing…'
-                            : other!.isOnline
-                                ? 'Active now'
-                                : 'Offline',
-                    style: TextStyle(
-                        fontFamily: ReelzoTheme.fontFamily,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: typing
-                            ? RzColors.brandPink
-                            : (other?.isOnline ?? false)
-                                ? RzColors.online
-                                : RzColors.textSecondary),
-                  ),
-                ],
+              // Groups: tapping the header opens Group info (settings,
+              // add members, rename…) — the discoverable entry point.
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: conv.isGroup
+                    ? () => context.push('/group-info/${conv.id}')
+                    : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      conv.isGroup ? conv.groupName : other!.username,
+                      style: const TextStyle(
+                          fontFamily: ReelzoTheme.fontFamily,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: RzColors.textPrimary),
+                    ),
+                    Text(
+                      conv.isGroup
+                          ? '${conv.participantIds.length} members'
+                          : typing
+                              ? 'typing…'
+                              : other!.isOnline
+                                  ? 'Active now'
+                                  : 'Offline',
+                      style: TextStyle(
+                          fontFamily: ReelzoTheme.fontFamily,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: typing
+                              ? RzColors.brandPink
+                              : (other?.isOnline ?? false)
+                                  ? RzColors.online
+                                  : RzColors.textSecondary),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (callPeer.isNotEmpty) ...[
@@ -426,6 +435,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   onPlayVoice: () => _playVoice(m),
                   onPlayVideo: (p) => _playVideo(context, p),
                   voicePlaying: _playingVoiceId == m.id,
+                  onOpenShared: (s) => _openShared(context, ref, s),
                 );
               },
             ),
@@ -1193,6 +1203,38 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 }
 
+/// Parsed Message.media wire format for inline share cards:
+/// '<kind>:<id>|<cover?>' → kind reel/post, target id, preview image.
+class _SharedRef {
+  final String kind;
+  final String id;
+  final String cover;
+  const _SharedRef(this.kind, this.id, this.cover);
+
+  static _SharedRef? of(String? media) {
+    if (media == null || media.isEmpty) return null;
+    final parts = media.split('|');
+    final head = parts.first.split(':');
+    if (head.length != 2) return null;
+    if (head[0] != 'reel' && head[0] != 'post') return null;
+    return _SharedRef(head[0], head[1], parts.length > 1 ? parts[1] : '');
+  }
+}
+
+/// Open a shared reel/post from the chat bubble — the REAL thing, in-app.
+/// Needs a ref → wired from the owning ConsumerState via [_openShared].
+void _openShared(BuildContext context, WidgetRef ref, _SharedRef s) {
+  if (s.kind == 'reel') {
+    // ReelsScreen is deep-link aware via [activeReelIndexProvider].
+    final reels = ref.read(reelsProvider);
+    final idx = reels.indexWhere((r) => r.id == s.id);
+    ref.read(activeReelIndexProvider.notifier).state = idx >= 0 ? idx : 0;
+    context.push('/reels');
+  } else {
+    context.push('/post/${s.id}');
+  }
+}
+
 class _Bubble extends StatelessWidget {
   final Message message;
   final bool mine;
@@ -1204,6 +1246,7 @@ class _Bubble extends StatelessWidget {
   final VoidCallback? onPlayVoice;
   final ValueChanged<String>? onPlayVideo;
   final bool voicePlaying;
+  final ValueChanged<_SharedRef>? onOpenShared;
 
   const _Bubble({
     required this.message,
@@ -1216,11 +1259,18 @@ class _Bubble extends StatelessWidget {
     this.onPlayVoice,
     this.onPlayVideo,
     this.voicePlaying = false,
+    this.onOpenShared,
   });
 
   @override
   Widget build(BuildContext context) {
     final m = message;
+    // Rich share = inline reel/post card (or a quoted story reply) —
+    // rendered image-style (thin border, no gradient bubble).
+    final sharedRef =
+        m.type == MessageType.share ? _SharedRef.of(m.media) : null;
+    final richShare =
+        m.type == MessageType.share && (m.media ?? '').isNotEmpty;
     Widget body;
 
     switch (m.type) {
@@ -1290,6 +1340,123 @@ class _Bubble extends StatelessWidget {
             ],
           ),
         );
+      case MessageType.share:
+        if (sharedRef != null) {
+          // INLINE REEL/POST CARD — the real content lands in chat.
+          final isReel = sharedRef.kind == 'reel';
+          body = GestureDetector(
+            onTap: () {
+              if (onOpenShared != null) onOpenShared!(sharedRef);
+            },
+            child: SizedBox(
+              width: 224,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: sharedRef.cover.isNotEmpty
+                            ? RzMediaImage(src: sharedRef.cover,
+                                width: 224, height: 152, fit: BoxFit.cover)
+                            : Container(
+                                width: 224,
+                                height: 152,
+                                decoration: BoxDecoration(
+                                  gradient: RzColors.brandTint(0.35),
+                                ),
+                                child: const Center(
+                                  child: Icon(Icons.movie_rounded,
+                                      color: Colors.white70, size: 42),
+                                ),
+                              ),
+                      ),
+                      if (isReel)
+                        const Positioned.fill(
+                          child: Center(
+                            child: Icon(Icons.play_circle_fill_rounded,
+                                color: Colors.white, size: 44),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  Row(
+                    children: [
+                      Icon(
+                          isReel
+                              ? Icons.movie_rounded
+                              : Icons.photo_rounded,
+                          size: 13,
+                          color: mine ? Colors.white : RzColors.accent),
+                      const SizedBox(width: 5),
+                      Text(isReel ? 'Reel' : 'Post',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                              color:
+                                  mine ? Colors.white : RzColors.textPrimary)),
+                      const Spacer(),
+                      Text('Tap to open',
+                          style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              color: mine
+                                  ? Colors.white70
+                                  : RzColors.textTertiary)),
+                    ],
+                  ),
+                  if (m.text.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(m.text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 12,
+                            height: 1.3,
+                            color: mine
+                                ? Colors.white
+                                : RzColors.textSecondary)),
+                  ],
+                ],
+              ),
+            ),
+          );
+        } else if ((m.media ?? '').isNotEmpty) {
+          // Quoted story reply — show the story media + the reply text.
+          body = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: RzMediaImage(src: m.media!, width: 190,
+                    height: 240, fit: BoxFit.cover),
+              ),
+              const SizedBox(height: 6),
+              Text(m.text,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.3,
+                      color: mine ? Colors.white : RzColors.textPrimary)),
+            ],
+          );
+        } else {
+          // Legacy plain-link share (older messages).
+          body = Text(
+            m.text,
+            style: TextStyle(
+                fontFamily: ReelzoTheme.fontFamily,
+                fontSize: 13,
+                height: 1.4,
+                color: mine ? Colors.white : RzColors.info,
+                decoration: TextDecoration.underline,
+                decorationColor:
+                    mine ? Colors.white54 : RzColors.info),
+          );
+        }
       case MessageType.sticker:
         body = Image.asset(m.media ?? 'assets/demo/avatars/user_07.png',
             width: 110);
@@ -1322,12 +1489,16 @@ class _Bubble extends StatelessWidget {
         },
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
-          padding: m.type == MessageType.image || m.type == MessageType.sticker
+          padding: m.type == MessageType.image ||
+                  m.type == MessageType.sticker ||
+                  richShare
               ? const EdgeInsets.all(3)
               : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           constraints: BoxConstraints(
               maxWidth: MediaQuery.of(context).size.width * 0.76),
-          decoration: m.type == MessageType.image || m.type == MessageType.sticker
+          decoration: m.type == MessageType.image ||
+                  m.type == MessageType.sticker ||
+                  richShare
               ? BoxDecoration(
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: RzColors.stroke),

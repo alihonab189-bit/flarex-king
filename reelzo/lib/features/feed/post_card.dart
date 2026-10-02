@@ -499,14 +499,19 @@ class _PostCardState extends ConsumerState<PostCard>
 
   void _postOptions(BuildContext context) {
     final isMine = post.userId == ref.read(meProvider).id;
+    // isScrollControlled + useSafeArea: the sheet can grow to full height
+    // and its items NEVER slide under the system/navigation bar.
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: RzColors.backgroundElev,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(RzTheme.rXl)),
       ),
       builder: (sheetCtx) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (isMine) ...[
@@ -633,6 +638,7 @@ class _PostCardState extends ConsumerState<PostCard>
             ],
             const SizedBox(height: 8),
           ],
+          ),
         ),
       ),
     );

@@ -278,7 +278,7 @@ class _SponsoredLiveCardState extends State<_SponsoredLiveCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Sponsored live shopping',
+                  const Text('Ads live shopping',
                       style: TextStyle(
                           color: Colors.white70,
                           fontSize: 10.5,

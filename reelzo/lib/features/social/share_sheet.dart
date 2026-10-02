@@ -86,9 +86,13 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
     if (_selected.isEmpty) return;
     for (final uid in _selected) {
       final convId = ref.read(chatRepoProvider).ensureDirectConversation(uid);
+      // The REEL/POST itself lands in the chat as an inline media card —
+      // no bare link (tap opens the real thing in-app).
       ref.read(conversationProvider(convId).notifier).sendShare(
-            title: 'Shared a ${widget.item.kind}',
-            url: widget.item.shareText,
+            kind: widget.item.kind,
+            targetId: widget.item.id,
+            caption: widget.item.caption,
+            cover: widget.item.media,
           );
     }
     final count = _selected.length;

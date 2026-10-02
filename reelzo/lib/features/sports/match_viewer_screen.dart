@@ -68,14 +68,12 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final m = _matchOf(ref.read(sportsProvider));
-      final isPremium = ref.read(isPremiumProvider);
       if (m.status == MatchStatus.upcoming) {
         // Upcoming — show preview + countdown; no stream yet.
         setState(() => _videoFailed = true);
-      } else if (!m.premium || isPremium) {
-        _startBroadcast(isPremium);
       } else {
-        setState(() => _gated = true);
+        // Subscription OFF for now: EVERY match plays free (ad-supported).
+        _startBroadcast(false);
       }
       _seedComments();
       _ambientTimer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
@@ -290,10 +288,8 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
                         _pill('PREVIEW'),
                       const SizedBox(width: 6),
                       _pill('${RzFormatters.compact(m.viewers)} watching'),
-                      if (!m.premium && !isPremium) ...[
-                        const SizedBox(width: 6),
-                        _pill('FREE · ADS'),
-                      ],
+                      const SizedBox(width: 6),
+                      _pill('FREE · ADS'),
                     ],
                   ),
                 ),
@@ -373,23 +369,6 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
                 const SizedBox(width: 8),
                 const Icon(Icons.bolt_rounded, size: 14, color: RzColors.accent),
                 const Spacer(),
-                if (!isPremium)
-                  GestureDetector(
-                    onTap: () => context.push('/subscription'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        gradient: RzColors.brandGradient,
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                      child: const Text('Remove Ads · Pro ₹99',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800)),
-                    ),
-                  ),
               ],
             ),
           ),

@@ -162,16 +162,27 @@ class ConversationNotifier extends FamilyNotifier<Conversation, String> {
         );
   }
 
-  /// Share a post/reel link into this thread (share-sheet "Done").
-  void sendShare({required String title, required String url, String? preview}) {
+  /// Share a post/reel INTO the thread as the real thing — no bare link.
+  /// The chat bubble renders an inline media card (cover + caption) that
+  /// opens the reel/post directly when tapped.
+  /// Wire format (Message.media): '<kind>:<id>|<cover?>' where cover is an
+  /// optional preview image (asset path or file path, no '|' chars).
+  void sendShare({
+    required String kind, // 'reel' | 'post' | 'profile'
+    required String targetId,
+    String caption = '',
+    String? cover,
+  }) {
     ref.read(chatRepoProvider).sendMessage(
           arg,
           Message(
             id: '',
             senderId: DemoData.I.currentUserId,
             type: MessageType.share,
-            text: url,
-            media: preview,
+            text: caption,
+            media: cover == null || cover.isEmpty
+                ? '$kind:$targetId'
+                : '$kind:$targetId|$cover',
           ),
           DisappearAfter.off,
         );

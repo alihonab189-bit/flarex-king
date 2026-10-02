@@ -168,7 +168,7 @@ class _SponsoredStoryScreenState extends State<SponsoredStoryScreen> {
                         ),
                         const SizedBox(width: 9),
                         Expanded(
-                          child: Text('${_ad.brand} · Sponsored',
+                          child: Text('${_ad.brand} · Ads',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                   color: Colors.white,
@@ -239,7 +239,7 @@ class _SponsoredStoryScreenState extends State<SponsoredStoryScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Center(
-                    child: Text('Sponsored · tap the creative to learn more',
+                    child: Text('Ads · tap the creative to learn more',
                         style: TextStyle(color: Colors.white54, fontSize: 10.5)),
                   ),
                 ],
