@@ -710,3 +710,15 @@ Work Log:
 
 Stage Summary:
 - Flarex-v2.8.1-release.apk re-delivered (FLAREX KING rebrand intact). Env recovery is now a fully scripted repeatable pipeline (~25 min end to end).
+
+---
+Task ID: 23
+Agent: main (Super Z)
+Task: User: "Er por are konu apk paini... purono apk gulo delete kore den, storage load hoye gese" + screenshot showing chat file panel cluttered with 30 historical files (v2.2.0/2.3.0/2.4.0...).
+
+Work Log:
+- ROOT CAUSE (UX): the chat "All files in task" panel accumulates EVERY file ever delivered (30 entries: old APKs + idsigs + zips + READMEs). User was looking at/downloads old versions (screenshot shows v2.4.0 selected); new entries get lost in the pile. My-side download/ was already clean (only 2.8.1) — the clutter lives in chat history, which the agent cannot purge.
+- ACTION: verified 2.8.1 APK (apksigner SIGN_OK; aapt: 2.8.1 (20), label FLAREX KING); moved source zip + APK copy to /home/z/my-project/backup/ (outside delivery folder, keystore insurance); CLEANED download/ to exactly ONE file: FLAREX-KING-v2.8.1-NEW.apk (67.3MB, md5 38daddaf…) — fresh distinctive name so the newest chat-panel entry is unambiguous.
+
+Stage Summary:
+- download/ = single fresh-named APK; old chat-history files cannot be deleted from the agent side (platform UI). User instructed to tap the newest entry FLAREX-KING-v2.8.1-NEW.apk only; old versions are inert history, not storage blockers on the phone.
