@@ -7,6 +7,7 @@ import '../data/repositories/chat_repository.dart';
 import '../data/repositories/live_repository.dart';
 import '../data/repositories/notification_repository.dart';
 import '../models/user_model.dart';
+import 'sync_bridge.dart' show datasetBumper;
 
 // ── Repository singletons ──────────────────────────────────────────────
 final authRepoProvider =
@@ -30,6 +31,10 @@ class SessionNotifier extends AsyncNotifier<RzUser?> {
     await DemoData.I.load();
     return ref.read(authRepoProvider).restoreSession();
   }
+
+  /// Hot-swap the session after a successful login/signup flow
+  /// (used by the auth screens so the router reacts instantly).
+  void adopt(RzUser? u) => state = AsyncData(u);
 
   Future<void> loginWithEmail(String email, String password) async {
     state = const AsyncLoading();
@@ -98,8 +103,10 @@ final meProvider = Provider<RzUser>((ref) {
   return DemoData.I.userById(id);
 });
 
-// ── Global bootstrap (loads demo data at splash) ───────────────────────
+// ── Global bootstrap (loads data + restores the REAL session) ─────────
 final bootstrapProvider = FutureProvider<void>((ref) async {
+  // CloudSync merges → bump every family lookup (user cards, dots, counts).
+  datasetBumper = () => ref.read(usersVersionProvider.notifier).state++;
   await DemoData.I.load();
   await ref.watch(sessionProvider.future);
 });

@@ -1,0 +1,12 @@
+{
+  "rules": {
+    ".read": "auth != null",
+    ".write": "auth != null",
+    "usernames": {
+      ".read": "auth != null",
+      "$uname": {
+        ".write": "auth != null && (!data.exists() || !newData.exists())"
+      }
+    }
+  }
+}

@@ -222,10 +222,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: () => snackbar(context,
-                            'Accounts on FLAREX KING live on this device — '
-                            'no password reset needed. Just keep the app '
-                            'installed. 🔐'),
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                final email = _email.text.trim();
+                                if (email.isEmpty ||
+                                    !email.contains('@')) {
+                                  snackbar(context,
+                                      'Type your email above first, then tap Forgot password.',
+                                      error: true);
+                                  return;
+                                }
+                                try {
+                                  await ref
+                                      .read(authRepoProvider)
+                                      .sendPasswordReset(email);
+                                  if (mounted) {
+                                    snackbar(context,
+                                        'Password reset email sent to $email — check your inbox 📬');
+                                  }
+                                } catch (e) {
+                                  if (mounted) {
+                                    snackbar(context,
+                                        '${e}'.replaceFirst('Exception: ', ''),
+                                        error: true);
+                                  }
+                                }
+                              },
                         child: const Text('Forgot password?',
                             style: TextStyle(
                                 fontFamily: ReelzoTheme.fontFamily,

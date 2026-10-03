@@ -1,10 +1,6 @@
-import 'dart:convert';
-
-import 'package:flutter/services.dart' show rootBundle;
-
-import '../../models/app_notification.dart';
-import '../../models/live_model.dart';
 import '../../models/message_model.dart';
+import '../../models/live_model.dart';
+import '../../models/app_notification.dart';
 import '../../models/post_model.dart';
 import '../../models/reel_model.dart';
 import '../../models/story_model.dart';
@@ -133,180 +129,90 @@ class DemoData {
     if (activityLog.length > 200) activityLog.removeLast();
   }
 
-  /// The signed-in demo account.
-  String currentUserId = 'u01';
+  /// The signed-in REAL account (Firebase uid). Empty when logged out.
+  String currentUserId = '';
 
-  RzUser get me =>
-      users.firstWhere((u) => u.id == currentUserId, orElse: () => users.first);
-
-  RzUser userById(String id) =>
-      users.firstWhere((u) => u.id == id, orElse: () => users.first);
-
-  Future<void> load() async {
-    if (users.isNotEmpty) return; // already loaded
-    // Restore the persisted session (RzStore autosave) when available —
-    // the user's posts, likes, chats, follows all come back exactly as
-    // they left them. Falls back to bundled demo assets on first run.
-    if (RzStore.I.restore()) return;
-    final raw = await rootBundle.loadString('assets/data/demo_dataset.json');
-    final j = jsonDecode(raw) as Map<String, dynamic>;
-    users = (j['users'] as List)
-        .map((u) => RzUser.fromJson(u as Map<String, dynamic>))
-        .toList();
-    // Seed the follow graph on first install: big accounts start followed.
-    users = users
-        .map((u) => u.id == currentUserId
-            ? u
-            : u.copyWith(isFollowing: u.followers > 40000))
-        .toList();
-    seedFollowGraph();
-    posts = (j['posts'] as List)
-        .map((p) => Post.fromJson(p as Map<String, dynamic>))
-        .toList();
-    reels = (j['reels'] as List)
-        .map((r) => Reel.fromJson(r as Map<String, dynamic>))
-        .toList();
-
-    stories = (j['stories'] as List).map((s) {
-      final m = s as Map<String, dynamic>;
-      return StoryGroup(
-        userId: m['userId'] as String,
-        allSeen: m['allSeen'] as bool? ?? false,
-        closeFriendsOnly: m['closeFriendsOnly'] as bool? ?? false,
-        items: (m['items'] as List).map((it) {
-          final im = it as Map<String, dynamic>;
-          final mins = im['minutesAgo'] as int? ?? 0;
-          return StoryItem(
-            id: im['id'] as String,
-            type: StoryType.values
-                .firstWhere((t) => t.name == im['type'], orElse: () => StoryType.photo),
-            media: im['media'] as String?,
-            text: im['text'] as String?,
-            color: ColorToken.values.firstWhere(
-                (c) => c.name == (im['color'] as String?),
-                orElse: () => ColorToken.violet),
-            music: im['music'] as String?,
-            minutesAgo: mins,
-            seen: im['seen'] as bool? ?? false,
-            // Seed view counts for demo: older stories accrue more views.
-            views: m['userId'] == currentUserId
-                ? 180 + (mins % 700) + (im['seen'] as bool? ?? false ? 0 : 60)
-                : (im['views'] as int? ?? 0),
-            stickers: (im['stickers'] as List?)
-                    ?.map((sk) => _sticker(sk as Map<String, dynamic>))
-                    .toList() ??
-                const [],
+  RzUser get me {
+    for (final u in users) {
+      if (u.id == currentUserId) return u;
+    }
+    return users.isNotEmpty
+        ? users.first
+        : RzUser(
+            id: currentUserId.isEmpty ? 'me_local' : currentUserId,
+            username: 'you',
+            name: 'FLAREX user',
+            avatar: '',
           );
-        }).toList(),
-      );
-    }).toList();
+  }
 
-    highlights = (j['highlights'] as List)
-        .map((h) => Highlight(
-              id: h['id'] as String,
-              userId: h['userId'] as String,
-              title: h['title'] as String,
-              cover: h['cover'] as String,
-            ))
-        .toList();
+  RzUser userById(String id) {
+    for (final u in users) {
+      if (u.id == id) return u;
+    }
+    return users.isNotEmpty
+        ? users.first
+        : RzUser(
+            id: id.isEmpty ? 'unknown' : id,
+            username: 'user',
+            name: 'FLAREX user',
+            avatar: '',
+          );
+  }
 
-    conversations = (j['conversations'] as List).map((c) {
-      final m = c as Map<String, dynamic>;
-      return Conversation(
-        id: m['id'] as String,
-        participantIds: (m['participantIds'] as List).cast<String>(),
-        isGroup: m['isGroup'] as bool? ?? false,
-        groupName: m['groupName'] as String? ?? '',
-        theme: m['theme'] as String? ?? 'aurora',
-        isRequest: m['isRequest'] as bool? ?? false,
-        pinned: m['pinned'] as bool? ?? false,
-        messages: (m['messages'] as List?)
-                ?.map((msg) => _message(msg as Map<String, dynamic>))
-                .toList() ??
-            [],
-      );
-    }).toList();
-
-    lives = (j['lives'] as List).map((l) {
-      final m = l as Map<String, dynamic>;
-      return LiveSession(
-        id: m['id'] as String,
-        hostId: m['hostId'] as String,
-        title: m['title'] as String,
-        category: m['category'] as String? ?? 'Chat',
-        thumbnail: m['thumbnail'] as String,
-        viewers: m['viewers'] as int? ?? 0,
-        replayAvailable: m['replayAvailable'] as bool? ?? false,
-        guestIds: (m['guestIds'] as List?)?.cast<String>() ?? const [],
-        comments: (m['comments'] as List?)
-                ?.map((c) => LiveComment(
-                      userId: c['userId'] as String,
-                      text: c['text'] as String,
-                      isHost: c['isHost'] as bool? ?? false,
-                    ))
-                .toList() ??
-            [],
-      );
-    }).toList();
-
-    notifications = (j['notifications'] as List).map((n) {
-      final m = n as Map<String, dynamic>;
-      return RzNotification(
-        id: m['id'] as String,
-        type: NotificationType.values
-            .firstWhere((t) => t.name == m['type'], orElse: () => NotificationType.like),
-        actorId: m['actorId'] as String,
-        targetId: m['targetId'] as String?,
-        targetPreview: m['targetPreview'] as String?,
-        text: m['text'] as String?,
-        minutesAgo: m['minutesAgo'] as int? ?? 0,
-        read: m['read'] as bool? ?? false,
-      );
-    }).toList();
-
-    trendingTags = (j['trendingTags'] as List?)?.cast<String>() ?? [];
-    trendingAudio = (j['trendingAudio'] as List?)?.cast<String>() ?? [];
-    suggestedSearches =
-        (j['suggestedSearches'] as List?)?.cast<String>() ?? [];
-
-    // Seed INCOMING follow requests so the request inbox + accept/decline
-    // flow is immediately real (the graph accepts them for real).
-    const requesters = ['u12', 'u05', 'u09'];
-    for (final uid in requesters) {
-      if (users.any((u) => u.id == uid)) {
-        followRequests.add({'from': uid, 'to': currentUserId});
-      }
+  /// Insert-or-update a single user (profile edits, cloud merges).
+  void upsertUser(RzUser u) {
+    final i = users.indexWhere((x) => x.id == u.id);
+    if (i >= 0) {
+      users[i] = u;
+    } else {
+      users.add(u);
+      followGraph.putIfAbsent(u.id, () => <String>{});
     }
   }
 
-  StorySticker _sticker(Map<String, dynamic> s) => StorySticker(
-        type: StoryStickerType.values
-            .firstWhere((t) => t.name == s['type'], orElse: () => StoryStickerType.poll),
-        question: s['question'] as String? ?? '',
-        options: (s['options'] as List?)?.cast<String>() ?? const [],
-        votes: ((s['votes'] as Map?)?.cast<String, dynamic>() ?? {})
-            .map((k, v) => MapEntry(k, (v as num).toInt())),
-        sliderValue: s['sliderValue'] as int? ?? 50,
-        emoji: s['emoji'] as String? ?? '🔥',
-        link: s['link'] as String? ?? '',
-        location: s['location'] as String? ?? '',
-        mention: s['mention'] as String? ?? '',
-      );
+  /// A REAL account just signed in/up — wipe any local residue and adopt
+  /// the authentic cloud-backed identity. The world now comes from RTDB.
+  void adoptRealUser(RzUser me) {
+    users
+      ..clear()
+      ..add(me);
+    posts.clear();
+    reels.clear();
+    stories.clear();
+    highlights.clear();
+    conversations.clear();
+    lives.clear();
+    notifications.clear();
+    commentsByPost.clear();
+    followGraph
+      ..clear()
+      ..putIfAbsent(me.id, () => <String>{});
+    followRequests.clear();
+    savedCollections.clear();
+    currentUserId = me.id;
+    trendingTags = [];
+    suggestedSearches = [];
+  }
 
-  Message _message(Map<String, dynamic> m) => Message(
-        id: m['id'] as String,
-        senderId: m['senderId'] as String,
-        type: MessageType.values
-            .firstWhere((t) => t.name == m['type'], orElse: () => MessageType.text),
-        text: m['text'] as String? ?? '',
-        media: m['media'] as String?,
-        voiceSecs: m['voiceSecs'] as int? ?? 0,
-        minutesAgo: m['minutesAgo'] as int? ?? 0,
-        status: MessageStatus.values
-            .firstWhere((s) => s.name == m['status'], orElse: () => MessageStatus.read),
-        reactions: (m['reactions'] as List?)?.cast<String>() ?? const [],
-        replyToId: m['replyToId'] as String?,
-        pinned: m['pinned'] as bool? ?? false,
-        editedText: m['editedText'] as String?,
-      );
+  /// Signed out — drop the session pointer (cached cloud data may stay
+  /// for an instant warm start when the same account logs back in).
+  void signOutLocally() {
+    currentUserId = '';
+  }
+
+  Future<void> load() async {
+    if (users.isNotEmpty) return; // already loaded
+    // REAL mode: restore the cached cloud state (RzStore autosave) for an
+    // instant warm start. There are NO bundled fake seeds — the world is
+    // whatever real users have published, filled live by CloudSync.
+    if (RzStore.I.restore()) {
+      // Legacy fake accounts ('u01' demo ids) never resurface.
+      if (currentUserId.isNotEmpty && currentUserId.length < 20) {
+        currentUserId = '';
+      }
+      return;
+    }
+    return;
+  }
 }

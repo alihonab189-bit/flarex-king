@@ -7,20 +7,29 @@ import 'package:uuid/uuid.dart';
 import '../../models/app_notification.dart';
 import '../../models/live_model.dart';
 import '../demo/demo_data.dart';
+import '../services/cloud_config.dart';
+import '../services/cloud_db.dart';
+import '../services/cloud_sync.dart';
 import '../services/firebase_service.dart';
 import '../../providers/settings_providers.dart';
 import 'auth_repository.dart' show AppLatency;
 import 'notification_repository.dart';
+
+/// Fire-and-forget cloud write.
+void _cloudL(Future<void> f) {
+  f.catchError((_) {});
+}
 
 /// Live streaming repository — sessions, comments, reactions, guests.
 class LiveRepository {
   LiveRepository(this._ref);
   final Ref _ref;
 
-  bool get _demo => FirebaseService.instance.demoMode;
-  final _rng = Random();
+  bool get _demo => true;
   final _commentBus = <String, StreamController<LiveComment>>{};
   final _heartBus = <String, StreamController<int>>{};
+  final _liveSubs = <String, RtdbSubscription>{};
+  final _seenCommentIds = <String, Set<String>>{};
 
   List<LiveSession> liveNow() {
     if (!_demo) return [];
@@ -35,22 +44,41 @@ class LiveRepository {
   LiveSession sessionById(String id) =>
       DemoData.I.lives.firstWhere((l) => l.id == id, orElse: () => DemoData.I.lives.first);
 
-  /// Simulated viewer drift — numbers breathe like a real room.
+  /// REAL viewer count — comes from the cloud (host merge + viewer
+  /// heartbeats). No simulated drift anywhere.
   Stream<int> viewersStream(String sessionId) {
-    return Stream.periodic(const Duration(seconds: 3), (tick) {
+    return Stream.periodic(const Duration(seconds: 4), (_) {
       final i = DemoData.I.lives.indexWhere((l) => l.id == sessionId);
-      if (i < 0) return 0;
-      final l = DemoData.I.lives[i];
-      final drift = _rng.nextInt(41) - 18; // -18..+22
-      final nv = max(120, l.viewers + drift);
-      DemoData.I.lives[i] = l.copyWith(viewers: nv);
-      return nv;
+      return i < 0 ? 0 : DemoData.I.lives[i].viewers;
     });
   }
 
   Stream<LiveComment> commentStream(String sessionId) {
     _commentBus.putIfAbsent(
         sessionId, () => StreamController<LiveComment>.broadcast());
+    // REAL live chat: subscribe to the cloud comment node once.
+    if (CloudSync.I.attached && !_liveSubs.containsKey(sessionId)) {
+      _seenCommentIds[sessionId] ??= {};
+      _liveSubs[sessionId] = CloudDb.instance
+          .listen('${CloudConfig.nLiveComments}/$sessionId',
+              onSnapshot: (v) {
+        if (v is! Map) return;
+        final seen = _seenCommentIds[sessionId]!;
+        final entries = v.entries.toList()
+          ..sort((a, b) => ((a.value['ts'] as num?) ?? 0)
+              .compareTo((b.value['ts'] as num?) ?? 0));
+        for (final e in entries) {
+          if (seen.contains('${e.key}')) continue;
+          seen.add('${e.key}');
+          final j = e.value as Map;
+          _commentBus[sessionId]?.add(LiveComment(
+            userId: '${j['uid'] ?? ''}',
+            text: j['text'] as String? ?? '',
+            isHost: '${j['uid']}' == sessionId,
+          ));
+        }
+      });
+    }
     return _commentBus[sessionId]!.stream;
   }
 
@@ -66,6 +94,12 @@ class LiveRepository {
     if (i >= 0) {
       DemoData.I.lives[i] =
           DemoData.I.lives[i].copyWith(totalHearts: DemoData.I.lives[i].totalHearts + 1);
+      // REAL: the host's heart counter grows on every device.
+      if (CloudSync.I.attached) {
+        _cloudL(CloudDb.instance.put(
+            '${CloudConfig.nLives}/$sessionId/totalHearts',
+            DemoData.I.lives[i].totalHearts));
+      }
     }
   }
 
@@ -75,6 +109,11 @@ class LiveRepository {
       text: text,
       isHost: false,
     ));
+    // REAL live chat — every viewer sees it instantly.
+    if (CloudSync.I.attached) {
+      _cloudL(CloudSync.I.pushLiveComment(
+          sessionId, text, DemoData.I.me.username));
+    }
   }
 
   void sendGift(String sessionId, String gift, {required int coins}) {
@@ -97,6 +136,10 @@ class LiveRepository {
       DemoData.I.lives[i] =
           DemoData.I.lives[i].copyWith(live: false, replayAvailable: true);
     }
+    // REAL: remove the session from the network's live list.
+    if (CloudSync.I.attached) {
+      _cloudL(CloudSync.I.pushLiveEnd());
+    }
   }
 
   Future<LiveSession> goLive({
@@ -109,31 +152,43 @@ class LiveRepository {
     await Future.delayed(AppLatency.medium);
     final me = DemoData.I.currentUserId;
     final s = LiveSession(
-      id: 'lv_${const Uuid().v4().substring(0, 8)}',
+      id: 'live_$me',
       hostId: me,
       title: title,
       category: category,
-      thumbnail: cover ?? 'assets/demo/live/live_01.png',
-      viewers: 3 + _rng.nextInt(20),
+      thumbnail: cover ?? '',
+      viewers: 1, // REAL: starts with just the host
       comments: const [],
       allowComments: allowComments,
       allowGuests: allowGuests,
     );
     if (_demo) {
       DemoData.I.lives.insert(0, s);
-      // REAL notifications: every follower learns the host went live.
-      final notifRepo = NotificationRepository(_ref);
-      for (final fid in DemoData.I.followerIds(me)) {
-        if (fid == me) continue;
-        notifRepo.push(
-          type: NotificationType.live,
-          actorId: me,
-          targetId: s.id,
-          targetPreview: s.thumbnail,
-          text: 'is live: $title',
-        );
-      }
       DemoData.I.logActivity('Went live', title);
+    }
+    // REAL broadcast presence + notify EVERY follower on the network.
+    if (CloudSync.I.attached) {
+      _cloudL(CloudSync.I.pushLiveStart(title: title, category: category));
+      final followerIds = DemoData.I.followGraph.entries
+          .where((e) => e.value.contains(me))
+          .map((e) => e.key)
+          .toList();
+      if (followerIds.isNotEmpty) {
+        final patch = <String, dynamic>{};
+        final now = DateTime.now().millisecondsSinceEpoch;
+        for (final fid in followerIds) {
+          patch['${CloudConfig.nNotifications}/$fid/n_live_$now'] = {
+            'type': 'live',
+            'from': me,
+            'fromName': DemoData.I.me.username,
+            'targetId': s.id,
+            'text': 'is live: $title',
+            'ts': now,
+            'read': false,
+          };
+        }
+        _cloudL(CloudDb.instance.patch(patch));
+      }
     }
     return s;
   }

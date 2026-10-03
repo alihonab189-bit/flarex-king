@@ -10,6 +10,9 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/media_picker.dart';
 import '../../models/user_model.dart';
 import '../../data/demo/demo_data.dart';
+import '../../data/services/cloud_config.dart';
+import '../../data/services/cloud_db.dart';
+import '../../data/services/cloud_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../widgets/app_avatar.dart';
@@ -112,15 +115,46 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final i =
         DemoData.I.users.indexWhere((u) => u.id == DemoData.I.currentUserId);
     if (i >= 0) {
-      DemoData.I.users[i] = DemoData.I.users[i].copyWith(
+      final oldUname = DemoData.I.users[i].username.toLowerCase();
+      final nu = DemoData.I.users[i].copyWith(
         name: _name.text.trim(),
         username: newUname,
         bio: _bio.text.trim(),
         pronouns: _pronouns.text.trim(),
         links: _link.text.trim().isEmpty ? [] : [_link.text.trim()],
-        avatar: avatarPath,
+        avatar: avatarPath ?? DemoData.I.users[i].avatar,
       );
+      DemoData.I.users[i] = nu;
       ref.read(usersVersionProvider.notifier).state++; // refresh everywhere
+      // REAL cloud update — every device sees the new profile instantly.
+      if (CloudSync.I.attached) {
+        try {
+          if (newUname != oldUname) {
+            final ok = await CloudSync.I.claimUsername(newUname, nu.id);
+            if (!ok) {
+              if (mounted) {
+                setState(() => _saving = false);
+                snackbar(context, 'Username @$newUname is already taken',
+                    error: true);
+              }
+              return;
+            }
+            await CloudDb.instance
+                .remove('${CloudConfig.nUsernames}/$oldUname');
+          }
+          String avatar = nu.avatar;
+          if (avatarPath != null && avatarPath.startsWith('/')) {
+            avatar = await CloudSync.I.uploadImageFile(avatarPath,
+                    maxBase64: 220000) ??
+                avatarPath;
+            if (mounted && avatar != nu.avatar) {
+              DemoData.I.users[i] = nu.copyWith(avatar: avatar);
+              ref.read(usersVersionProvider.notifier).state++;
+            }
+          }
+          await CloudSync.I.pushProfile(nu.copyWith(avatar: avatar));
+        } catch (_) {}
+      }
     }
     await ref
         .read(settingsProvider.notifier)

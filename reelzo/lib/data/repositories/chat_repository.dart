@@ -6,9 +6,17 @@ import 'package:uuid/uuid.dart';
 
 import '../../models/message_model.dart';
 import '../demo/demo_data.dart';
+import '../services/cloud_sync.dart';
 import '../services/firebase_service.dart';
+import '../services/cloud_db.dart';
+import '../services/cloud_config.dart';
 import '../../providers/settings_providers.dart';
 import 'auth_repository.dart' show AppLatency;
+
+/// Fire-and-forget cloud write.
+void _cloudF(Future<void> f) {
+  f.catchError((_) {});
+}
 
 /// Chat repository — conversations, messages, reactions, typing, requests.
 abstract class ChatRepository {
@@ -55,10 +63,13 @@ abstract class ChatRepository {
 class ChatRepositoryImpl implements ChatRepository {
   final Ref _ref;
   ChatRepositoryImpl(this._ref);
-  final _rng = Random();
 
-  bool get _demo => FirebaseService.instance.demoMode;
+  bool get _demo => true; // local reactive store is the render source;
+  // CloudSync mirrors chats to the REAL Firebase RTDB.
   String get _meId => DemoData.I.currentUserId;
+
+  /// ALL conversations are REAL now (no bot theatre anywhere).
+  bool _isSimulated(String convId) => false;
   final _typing = <String, bool>{};
   final _typingControllers = <String, StreamController<bool>>{};
 
@@ -78,31 +89,25 @@ class ChatRepositoryImpl implements ChatRepository {
           .where((m) => !c.hiddenForMe.contains(m.id))
           .toList());
 
-  /// Threads whose PEER is a real demo-dataset member keep the alive-demo
-  /// behaviour (auto-reply + read receipts) — whether the thread was seeded
-  /// or created by the user. Threads with no demo members behave honestly:
-  /// delivered, no bot replies for rooms without real members.
-  bool _isSimulated(String convId) {
-    final c = _conv(convId);
-    final known = DemoData.I.users;
-    return c.participantIds
-        .where((p) => p != _meId)
-        .any((p) => known.any((u) => u.id == p));
-  }
-
   @override
   String ensureDirectConversation(String userId) {
     for (final c in DemoData.I.conversations) {
-      if (!c.isGroup && !c.isRequest && c.participantIds.contains(userId)) {
+      if (!c.isGroup &&
+          !c.isRequest &&
+          c.participantIds.contains(userId)) {
         return c.id; // reuse the existing thread — never duplicate
       }
     }
-    final c = Conversation(
-      id: 'cv_${const Uuid().v4().substring(0, 8)}',
-      participantIds: [userId],
-    );
+    // REAL deterministic dm id: BOTH devices compute the SAME id with zero
+    // network — the cloud meta push happens in the background.
+    final ids = [_meId, userId]..sort();
+    final id = 'dm_${ids.first}_${ids[1]}';
+    final c = Conversation(id: id, participantIds: [userId]);
     if (_demo) DemoData.I.conversations.insert(0, c);
-    return c.id;
+    if (CloudSync.I.attached) {
+      _cloudF(CloudSync.I.ensureDirectChatCreate(userId));
+    }
+    return id;
   }
 
   void _replace(Conversation c) {
@@ -140,6 +145,10 @@ class ChatRepositoryImpl implements ChatRepository {
       DemoData.I.conversations.removeAt(i);
     } else {
       DemoData.I.conversations[i] = c.copyWith(participantIds: remaining);
+    }
+    // REAL: leave on the network too.
+    if (CloudSync.I.attached) {
+      _cloudF(CloudSync.I.leaveChat(convId, c.participantIds));
     }
   }
 
@@ -192,8 +201,32 @@ class ChatRepositoryImpl implements ChatRepository {
       minutesAgo: 0,
     );
     _replace(c.copyWith(messages: [...c.messages, msg]));
+    // REAL: deliver to every member via the cloud (media uploads first).
+    if (CloudSync.I.attached) {
+      final members = {...c.participantIds, _meId}.toList();
+      _cloudF(() async {
+        var m = msg;
+        if (m.media != null &&
+            m.media!.startsWith('/') &&
+            (m.type == MessageType.image || m.type == MessageType.video)) {
+          final up = m.type == MessageType.video
+              ? await CloudSync.I.uploadVideoFile(m.media!)
+              : await CloudSync.I.uploadImageFile(m.media!);
+          if (up != null) m = m.copyWith(media: up);
+          final c2 = _conv(convId);
+          final list = [...c2.messages];
+          final idx = list.indexWhere((x) => x.id == msg.id);
+          if (idx >= 0) {
+            list[idx] = list[idx].copyWith(media: up);
+            _replace(c2.copyWith(messages: list));
+          }
+        }
+        await CloudSync.I.pushChatMessage(
+            chatId: convId, members: members, m: m);
+      }());
+    }
     if (!_isSimulated(convId)) {
-      // Real (user-created) thread: honest delivered state, no bot theatre.
+      // Real thread: honest delivered state — NO bot replies, ever.
       Future.delayed(const Duration(milliseconds: 600), () {
         final c2 = _conv(convId);
         final list = [...c2.messages];
@@ -206,23 +239,6 @@ class ChatRepositoryImpl implements ChatRepository {
       });
       return;
     }
-    // Simulated delivery → read + echo reply for realism (seeded threads).
-    Future.delayed(const Duration(milliseconds: 600), () {
-      final c2 = _conv(convId);
-      final list = [...c2.messages];
-      final idx = list.indexWhere((m) => m.id == msg.id);
-      if (idx >= 0) {
-        list[idx] = list[idx].copyWith(status: MessageStatus.read);
-        _replace(c2.copyWith(messages: list));
-        _bump(convId);
-      }
-      // Groups echo too — from a random OTHER member (feels alive).
-      if (c.isGroup) {
-        _groupEcho(convId);
-      } else {
-        _autoReply(convId);
-      }
-    });
   }
 
   @override
@@ -256,38 +272,6 @@ class ChatRepositoryImpl implements ChatRepository {
     });
   }
 
-  void _groupEcho(String convId) async {
-    final c = _conv(convId);
-    if (c.isRequest) return;
-    final others = c.participantIds.where((p) => p != _meId).toList();
-    if (others.isEmpty) return;
-    others.shuffle(_rng);
-    setTyping(convId, true);
-    await Future.delayed(const Duration(milliseconds: 1200));
-    setTyping(convId, false);
-    const replies = [
-      'haha yes 😂',
-      '+1',
-      'who’s coming tonight?',
-      'bro 🔥🔥',
-      'screenshot kore rakhlam 😂',
-      'ok ok',
-      'wait what',
-      'let’s plan this properly',
-    ];
-    final msg = Message(
-      id: 'm_${const Uuid().v4().substring(0, 8)}',
-      senderId: others.first,
-      type: MessageType.text,
-      text: replies[DateTime.now().millisecond % replies.length],
-      minutesAgo: 0,
-      status: MessageStatus.delivered,
-    );
-    final c3 = _conv(convId);
-    _replace(c3.copyWith(messages: [...c3.messages, msg]));
-    _bump(convId);
-  }
-
   void _bump(String convId) {
     // Touch a version marker so listeners refresh; demo bus:
     _convVersion[convId] = (_convVersion[convId] ?? 0) + 1;
@@ -295,37 +279,6 @@ class ChatRepositoryImpl implements ChatRepository {
 
   final _convVersion = <String, int>{};
   int version(String convId) => _convVersion[convId] ?? 0;
-
-  void _autoReply(String convId) async {
-    final c = _conv(convId);
-    if (c.isRequest) return;
-    final peer = c.participantIds.firstWhere((p) => p != _meId,
-        orElse: () => c.participantIds.first);
-    setTyping(convId, true);
-    await Future.delayed(const Duration(milliseconds: 1400));
-    setTyping(convId, false);
-    const replies = [
-      '😂😂 dead',
-      'wait really??',
-      'omw 🏃',
-      'send that reel again pls',
-      'hahaha okay okay',
-      '🔥🔥🔥',
-      'let’s call later tonight?',
-      'you saw the live earlier? insane',
-    ];
-    final msg = Message(
-      id: 'm_${const Uuid().v4().substring(0, 8)}',
-      senderId: peer,
-      type: MessageType.text,
-      text: replies[DateTime.now().millisecond % replies.length],
-      minutesAgo: 0,
-      status: MessageStatus.delivered,
-    );
-    final c3 = _conv(convId);
-    _replace(c3.copyWith(messages: [...c3.messages, msg]));
-    _bump(convId);
-  }
 
   @override
   Future<void> react(String convId, String messageId, String emoji) async {
@@ -344,6 +297,9 @@ class ChatRepositoryImpl implements ChatRepository {
     msgs[i] = m.copyWith(reactions: reactions);
     _replace(c.copyWith(messages: msgs));
     _bump(convId);
+    if (CloudSync.I.attached) {
+      _cloudF(CloudSync.I.pushChatReactions(convId, messageId, reactions));
+    }
   }
 
   @override
@@ -387,6 +343,7 @@ class ChatRepositoryImpl implements ChatRepository {
           .toList(),
     ));
     _bump(convId);
+    if (CloudSync.I.attached) _cloudF(CloudSync.I.markChatRead(convId));
   }
 
   @override
@@ -413,6 +370,12 @@ class ChatRepositoryImpl implements ChatRepository {
           .toList(),
     ));
     _bump(convId);
+    if (CloudSync.I.attached) {
+      _cloudF(CloudDb.instance.patch({
+        '${CloudConfig.nChats}/$convId/msgs/$messageId/text': text,
+        '${CloudConfig.nChats}/$convId/msgs/$messageId/editedText': text,
+      }));
+    }
   }
 
   @override
@@ -422,6 +385,10 @@ class ChatRepositoryImpl implements ChatRepository {
     _replace(c.copyWith(
         messages: c.messages.where((m) => m.id != messageId).toList()));
     _bump(convId);
+    if (CloudSync.I.attached) {
+      _cloudF(CloudDb.instance
+          .remove('${CloudConfig.nChats}/$convId/msgs/$messageId'));
+    }
   }
 
   /// Delete FOR ME — keeps the message for the peer, hides it locally.
@@ -439,6 +406,10 @@ class ChatRepositoryImpl implements ChatRepository {
     if (!_demo) return;
     _replace(_conv(convId).copyWith(muted: muted));
     _bump(convId);
+    if (CloudSync.I.attached) {
+      _cloudF(CloudDb.instance
+          .put('${CloudConfig.nChats}/$convId/meta/mutedBy/$_meId', muted ? true : null));
+    }
   }
 
   @override
@@ -446,6 +417,10 @@ class ChatRepositoryImpl implements ChatRepository {
     if (!_demo) return;
     _replace(_conv(convId).copyWith(archived: archived));
     _bump(convId);
+    if (CloudSync.I.attached) {
+      _cloudF(CloudDb.instance
+          .put('${CloudConfig.nChats}/$convId/meta/archivedBy/$_meId', archived ? true : null));
+    }
   }
 
   @override
@@ -463,6 +438,10 @@ class ChatRepositoryImpl implements ChatRepository {
       _replace(c.copyWith(adminIds: [...c.adminIds, userId]));
     }
     _bump(convId);
+    if (CloudSync.I.attached) {
+      _cloudF(CloudDb.instance
+          .put('${CloudConfig.nChats}/$convId/meta/admins/$userId', true));
+    }
   }
 
   @override
@@ -475,6 +454,13 @@ class ChatRepositoryImpl implements ChatRepository {
       adminIds: c.adminIds.where((a) => a != userId).toList(),
     ));
     _bump(convId);
+    // REAL: the member loses the room on their device too.
+    if (CloudSync.I.attached) {
+      _cloudF(CloudDb.instance.patch({
+        '${CloudConfig.nChats}/$convId/meta/members/$userId': null,
+        '${CloudConfig.nUserChats}/$userId/$convId': null,
+      }));
+    }
   }
 
   @override
@@ -524,13 +510,20 @@ class ChatRepositoryImpl implements ChatRepository {
     if (!_demo) return;
     _replace(_conv(convId).copyWith(theme: theme));
     _bump(convId);
+    if (CloudSync.I.attached) {
+      _cloudF(CloudDb.instance
+          .put('${CloudConfig.nChats}/$convId/meta/theme', theme));
+    }
   }
 
   @override
   Future<Conversation> createConversation(List<String> participants,
       {bool isGroup = false, String groupName = '', String groupAvatar = ''}) async {
+    final members = {...participants, _meId}.toList();
     final c = Conversation(
-      id: 'cv_${const Uuid().v4().substring(0, 8)}',
+      id: isGroup
+          ? 'grp_${DateTime.now().millisecondsSinceEpoch.toString()}'
+          : CloudSync.I.dmIdFor(members.where((m) => m != _meId).first),
       participantIds: participants,
       isGroup: isGroup,
       groupName: groupName,
@@ -538,6 +531,33 @@ class ChatRepositoryImpl implements ChatRepository {
       adminId: isGroup ? _meId : '',
     );
     if (_demo) DemoData.I.conversations.insert(0, c);
+    // REAL room on the network — every member gets it instantly.
+    if (CloudSync.I.attached) {
+      final meta = <String, dynamic>{
+        'type': isGroup ? 'group' : 'dm',
+        'members': {for (final m in members) m: true},
+        'owner': _meId,
+        'admins': {for (final a in ([if (isGroup) _meId])) a: true},
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+      };
+      if (isGroup) meta['name'] = groupName;
+      if (groupAvatar.isNotEmpty) meta['photo'] = groupAvatar;
+      _cloudF(() async {
+        if (groupAvatar.startsWith('/')) {
+          final up = await CloudSync.I.uploadImageFile(groupAvatar);
+          if (up != null) meta['photo'] = up;
+        }
+        final idx = <String, dynamic>{
+          '${CloudConfig.nChats}/${c.id}/meta': meta,
+        };
+        for (final m in members) {
+          idx['${CloudConfig.nUserChats}/$m/${c.id}'] = {
+            'lastTs': DateTime.now().millisecondsSinceEpoch
+          };
+        }
+        await CloudDb.instance.patch(idx);
+      }());
+    }
     return c;
   }
 
@@ -552,5 +572,27 @@ class ChatRepositoryImpl implements ChatRepository {
       participantIds: participantIds,
     ));
     _bump(convId);
+    // REAL group settings sync (name / photo / members).
+    if (CloudSync.I.attached) {
+      final meta = <String, dynamic>{};
+      if (groupName != null) meta['name'] = groupName;
+      if (participantIds != null) {
+        final members = {...participantIds, _meId}.toList();
+        meta['members'] = {for (final m in members) m: true};
+      }
+      _cloudF(() async {
+        if (groupAvatar != null && groupAvatar.startsWith('/')) {
+          final up = await CloudSync.I.uploadImageFile(groupAvatar);
+          if (up != null) {
+            meta['photo'] = up;
+            final c2 = _conv(convId);
+            _replace(c2.copyWith(groupAvatar: up));
+          }
+        }
+        if (meta.isNotEmpty) {
+          await CloudSync.I.pushChatMeta(convId, meta);
+        }
+      }());
+    }
   }
 }

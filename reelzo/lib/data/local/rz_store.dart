@@ -20,7 +20,7 @@ class RzStore {
   RzStore._();
   static final RzStore I = RzStore._();
 
-  static const _key = 'rz_state_v1';
+  static const _key = 'rz_state_v2'; // v2 = REAL Firebase cloud cache (v1 was the legacy demo store)
   SharedPreferences? _prefs;
   Timer? _timer;
   bool _ready = false;

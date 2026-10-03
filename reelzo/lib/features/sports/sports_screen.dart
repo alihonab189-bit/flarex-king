@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/sports_model.dart';
+import '../../models/live_model.dart';
 import '../../providers/sports_providers.dart';
 import '../../core/router/app_router.dart';
 
@@ -75,6 +76,17 @@ class SportsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 18),
+
+          // REAL sports live streams published on FLAREX right now
+          if (ref.watch(sportsLiveProvider).isNotEmpty) ...[
+            const _SectionTitle('📺 Sports live streams'),
+            const SizedBox(height: 10),
+            for (final l in ref.watch(sportsLiveProvider)) ...[
+              _LiveStreamCard(l: l),
+              const SizedBox(height: 10),
+            ],
+            const SizedBox(height: 12),
+          ],
 
           // LIVE NOW
           const _SectionTitle('🔴 Live now'),
@@ -319,6 +331,74 @@ class _MatchCard extends ConsumerWidget {
                     fontSize: 12,
                     fontWeight: FontWeight.w900)),
         ],
+      ),
+    );
+  }
+}
+
+/// A REAL live stream card (from actual FLAREX users broadcasting now).
+class _LiveStreamCard extends StatelessWidget {
+  final LiveSession l;
+  const _LiveStreamCard({required this.l});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(RzTheme.rLg),
+      onTap: () => context.go('/live/${l.id}'),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: RzColors.surface,
+          borderRadius: BorderRadius.circular(RzTheme.rLg),
+          border: Border.all(color: RzColors.surfaceHigh),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                gradient: RzColors.brandGradient,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.sports_cricket_rounded,
+                  color: Colors.white, size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: RzColors.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 3),
+                  Text('${l.category} · ' + RzFormatters.compact(l.viewers) + ' watching',
+                      style: const TextStyle(
+                          color: RzColors.textTertiary, fontSize: 11)),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: RzColors.danger.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Text('LIVE',
+                  style: const TextStyle(
+                      color: RzColors.danger,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.6)),
+            ),
+          ],
+        ),
       ),
     );
   }

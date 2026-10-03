@@ -1,7 +1,7 @@
 name: reelzo
 description: "FLAREX — Ultra-fast, beautiful social video & photo sharing app. Reels, Stories, Live, Chat, Creator suite."
 publish_to: "none"
-version: 2.9.0+21
+version: 3.1.0+24
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -28,6 +28,7 @@ dependencies:
   audioplayers: ^6.1.0
   visibility_detector: ^0.4.0+2
   record: ^5.1.2
+  http: ^1.2.2
 
 dependency_overrides:
   # 2.3.x uses JNI (requires NDK); 2.2.x uses platform channels — same API.

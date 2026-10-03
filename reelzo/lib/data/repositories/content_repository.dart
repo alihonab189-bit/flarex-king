@@ -10,10 +10,18 @@ import '../../models/reel_model.dart';
 import '../../models/reel_ad_catalog.dart';
 import '../../models/user_model.dart';
 import '../demo/demo_data.dart';
+import '../services/cloud_db.dart';
+import '../services/cloud_config.dart';
+import '../services/cloud_sync.dart';
 import '../services/firebase_service.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/settings_providers.dart';
 import 'auth_repository.dart' show AppLatency;
+
+/// Fire-and-forget cloud write (errors swallowed — retry loop handles it).
+void _cloud(Future<void> f) {
+  f.catchError((_) {});
+}
 
 /// Content operations: feed, posts, reels, comments, engagement.
 abstract class ContentRepository {
@@ -95,11 +103,10 @@ class ContentRepositoryImpl implements ContentRepository {
   final Ref _ref;
   ContentRepositoryImpl(this._ref);
 
-  bool get _demo => FirebaseService.instance.demoMode;
+  bool get _demo => true; // see ContentRepositoryImpl note
   String get _meId => DemoData.I.currentUserId;
-  final _rng = Random();
 
-  /// Persisted comment threads live in DemoData (RzStore autosaves them).
+  // (comment threads accessor restored below)
   Map<String, List<Comment>> get _comments => DemoData.I.commentsByPost;
 
   @override
@@ -209,17 +216,35 @@ class ContentRepositoryImpl implements ContentRepository {
   }
 
   @override
-  Post? toggleLike(String postId) => _mutate(postId, (p) {
-        final liked = !p.liked;
-        return p.copyWith(
-            liked: liked, likes: p.likes + (liked ? 1 : -1));
-      });
+  Post? toggleLike(String postId) {
+    final p = _mutate(postId, (p) {
+      final liked = !p.liked;
+      return p.copyWith(
+          liked: liked, likes: p.likes + (liked ? 1 : -1));
+    });
+    if (p != null && CloudSync.I.attached) {
+      _cloud(CloudSync.I.pushLike(
+        postId: postId,
+        authorUid: p.userId,
+        liked: p.liked,
+        newCount: p.likes,
+        myName: DemoData.I.me.username,
+      ));
+    }
+    return p;
+  }
 
   @override
-  Post? toggleSave(String postId) => _mutate(postId, (p) {
-        final saved = !p.saved;
-        return p.copyWith(saved: saved, saves: p.saves + (saved ? 1 : -1));
-      });
+  Post? toggleSave(String postId) {
+    final p = _mutate(postId, (p) {
+      final saved = !p.saved;
+      return p.copyWith(saved: saved, saves: p.saves + (saved ? 1 : -1));
+    });
+    if (p != null && CloudSync.I.attached) {
+      _cloud(CloudSync.I.pushSave(postId, p.saved ? 'All posts' : null));
+    }
+    return p;
+  }
 
   /// Repost creates a REAL artifact: a copy of the post on your profile/feed
   /// (id `rp_<me>_<postId>`). Un-reposting removes it again.
@@ -235,24 +260,30 @@ class ContentRepositoryImpl implements ContentRepository {
         DemoData.I.posts.indexWhere((p) => p.id == artifactId);
     if (updated.reposted && existing < 0) {
       final author = DemoData.I.userById(updated.userId).username;
-      DemoData.I.posts.insert(
-          0,
-          updated.copyWith(
-            id: artifactId,
-            userId: _meId,
-            caption: '⟳ Reposted from @$author\n\n${updated.caption}',
-            minutesAgo: 0,
-            pinned: false,
-            liked: false,
-            saved: false,
-            reposted: false,
-            likes: 0,
-            comments: 0,
-            shares: 0,
-            saves: 0,
-          ));
+      final artifact = updated.copyWith(
+        id: artifactId,
+        userId: _meId,
+        caption: '⟳ Reposted from @$author\n\n${updated.caption}',
+        minutesAgo: 0,
+        pinned: false,
+        liked: false,
+        saved: false,
+        reposted: false,
+        likes: 0,
+        comments: 0,
+        shares: 0,
+        saves: 0,
+      );
+      DemoData.I.posts.insert(0, artifact);
+      // REAL: the repost artifact is a real post on the network too.
+      if (CloudSync.I.attached) {
+        _cloud(CloudSync.I.pushPost(artifact));
+      }
     } else if (!updated.reposted && existing >= 0) {
       DemoData.I.posts.removeAt(existing);
+      if (CloudSync.I.attached) {
+        _cloud(CloudSync.I.deletePost(artifactId));
+      }
     }
     return updated;
   }
@@ -262,8 +293,14 @@ class ContentRepositoryImpl implements ContentRepository {
       _mutate(postId, (p) => p.copyWith(pinned: !p.pinned));
 
   @override
-  Post? updateCaption(String postId, String caption) =>
-      _mutate(postId, (p) => p.copyWith(caption: caption));
+  Post? updateCaption(String postId, String caption) {
+    final p = _mutate(postId, (p) => p.copyWith(caption: caption));
+    if (p != null && CloudSync.I.attached) {
+      _cloud(CloudDb.instance
+          .put('${CloudConfig.nPosts}/$postId/caption', caption));
+    }
+    return p;
+  }
 
   @override
   Post? deletePost(String postId) {
@@ -271,6 +308,10 @@ class ContentRepositoryImpl implements ContentRepository {
     if (i < 0) return null;
     final p = DemoData.I.posts[i];
     DemoData.I.posts.removeAt(i);
+    if (CloudSync.I.attached && !postId.startsWith('rp_')) {
+      _cloud(CloudSync.I.deletePost(postId));
+      _cloud(CloudSync.I.bumpPostsCount(_meId, -1));
+    }
     return p;
   }
 
@@ -279,8 +320,14 @@ class ContentRepositoryImpl implements ContentRepository {
       _mutate(postId, (p) => p.copyWith(hideLikeCount: hide));
 
   @override
-  Post? toggleCommentsOff(String postId) =>
-      _mutate(postId, (p) => p.copyWith(commentsDisabled: !p.commentsDisabled));
+  Post? toggleCommentsOff(String postId) {
+    final p = _mutate(postId, (p) => p.copyWith(commentsDisabled: !p.commentsDisabled));
+    if (p != null && CloudSync.I.attached) {
+      _cloud(CloudDb.instance
+          .put('${CloudConfig.nPosts}/$postId/commentsDisabled', p.commentsDisabled));
+    }
+    return p;
+  }
 
   @override
   Post? archivePost(String postId) =>
@@ -292,46 +339,18 @@ class ContentRepositoryImpl implements ContentRepository {
 
   @override
   List<Comment> commentsFor(String postId) {
-    if (!_demo) return [];
-    return _comments.putIfAbsent(postId, () => _seedComments(postId));
-  }
-
-  List<Comment> _seedComments(String postId) {
-    final authors = DemoData.I.users.where((u) => u.id != _meId).toList()..shuffle(_rng);
-    const seeds = [
-      'This is insane 🔥🔥',
-      'How did you make this??',
-      'The vibes are immaculate ✨',
-      'Saving this for later, wow',
-      'Okay but the transition at 0:04 👏',
-      'First! Love your content 💜',
-      'This deserves way more likes',
-      'Recipe please 👀',
-      'The lighting though 😍',
-      'Bro casually dropped a masterpiece',
-    ];
-    String newId() => 'c_${const Uuid().v4().substring(0, 8)}';
-    final top = List.generate(3, (i) {
-      return Comment(
-        id: newId(),
-        userId: authors[i % authors.length].id,
-        text: seeds[i % seeds.length],
-        likes: _rng.nextInt(800),
-        minutesAgo: (i + 1) * 7 + _rng.nextInt(50),
-        pinned: i == 0,
-      );
-    });
-    final replies = List.generate(3 + _rng.nextInt(3), (i) {
-      return Comment(
-        id: newId(),
-        userId: authors[(i + 3) % authors.length].id,
-        text: seeds[(i + 3) % seeds.length],
-        likes: _rng.nextInt(120),
-        minutesAgo: 30 + i * 11 + _rng.nextInt(40),
-        parentId: top[_rng.nextInt(top.length)].id, // real parent → renders threaded
-      );
-    });
-    return [...top, ...replies];
+    final list = _comments.putIfAbsent(postId, () => []);
+    // REAL comments arrive from the cloud — pull them on first open.
+    if (list.isEmpty && CloudSync.I.attached && !postId.startsWith('local')) {
+      _cloud(CloudSync.I.pullComments(postId).then((remote) {
+        if (remote.isNotEmpty &&
+            (_comments[postId]?.isEmpty ?? true)) {
+          _comments[postId] = remote;
+          _ref.read(usersVersionProvider.notifier).state++;
+        }
+      }));
+    }
+    return list;
   }
 
   @override
@@ -358,7 +377,7 @@ class ContentRepositoryImpl implements ContentRepository {
       pending: needsApproval,
     );
     if (_demo) {
-      _comments.putIfAbsent(postId, () => _seedComments(postId)).insert(0, c);
+      _comments.putIfAbsent(postId, () => []).insert(0, c);
       // Reels keep their comment count on the Reel object ('reel_<id>').
       if (postId.startsWith('reel_')) {
         _mutateReel(postId.substring(5),
@@ -366,6 +385,28 @@ class ContentRepositoryImpl implements ContentRepository {
       } else {
         _mutate(postId, (p) => p.copyWith(comments: p.comments + 1));
       }
+    }
+    // REAL cloud comment (+ optional photo upload).
+    if (CloudSync.I.attached) {
+      final authorUid = owner ?? '';
+      _cloud(() async {
+        String? img = c.image;
+        if (img != null && img.startsWith('/')) {
+          img = await CloudSync.I.uploadImageFile(img) ?? img;
+        }
+        await CloudSync.I.pushComment(
+          postId: postId,
+          authorUid: authorUid,
+          c: c.copyWith(image: img),
+          newCount: (DemoData.I.posts
+                      .cast<Post?>()
+                      .firstWhere((p) => p?.id == postId,
+                          orElse: () => null)
+                      ?.comments ??
+                  0),
+          myName: DemoData.I.me.username,
+        );
+      }());
     }
     return c;
   }
@@ -377,6 +418,10 @@ class ContentRepositoryImpl implements ContentRepository {
     final c = list[i];
     final liked = !c.liked;
     list[i] = c.copyWith(liked: liked, likes: c.likes + (liked ? 1 : -1));
+    if (CloudSync.I.attached) {
+      _cloud(CloudDb.instance
+          .put('${CloudConfig.nComments}/$postId/$commentId/likes', list[i].likes));
+    }
     return list[i];
   }
 
@@ -513,10 +558,22 @@ class ContentRepositoryImpl implements ContentRepository {
   }
 
   @override
-  Reel toggleReelLike(String reelId) => _mutateReel(reelId, (r) {
-        final liked = !r.liked;
-        return r.copyWith(liked: liked, likes: r.likes + (liked ? 1 : -1));
-      });
+  Reel toggleReelLike(String reelId) {
+    final r = _mutateReel(reelId, (r) {
+      final liked = !r.liked;
+      return r.copyWith(liked: liked, likes: r.likes + (liked ? 1 : -1));
+    });
+    if (r != null && CloudSync.I.attached) {
+      _cloud(CloudSync.I.pushLike(
+        postId: reelId,
+        authorUid: r.userId,
+        liked: r.liked,
+        newCount: r.likes,
+        myName: DemoData.I.me.username,
+      ));
+    }
+    return r!;
+  }
 
   @override
   Reel toggleReelSave(String reelId) => _mutateReel(reelId, (r) {
@@ -571,6 +628,21 @@ class ContentRepositoryImpl implements ContentRepository {
       DemoData.I.logActivity('Posted',
           caption.isEmpty ? 'New post' : caption.split('\n').first);
     }
+    // REAL publish: upload media → write the post for EVERYONE.
+    if (CloudSync.I.attached) {
+      _cloud(() async {
+        final cloudMedia = <MediaItem>[];
+        for (final m in p.media) {
+          var src = m.src;
+          if (m.type == 'image' && src.startsWith('/')) {
+            src = await CloudSync.I.uploadImageFile(src) ?? src;
+          }
+          cloudMedia.add(MediaItem(type: m.type, src: src, aspect: m.aspect));
+        }
+        await CloudSync.I.pushPost(p.copyWith(media: cloudMedia));
+        await CloudSync.I.bumpPostsCount(_meId, 1);
+      }());
+    }
     return p;
   }
 
@@ -604,6 +676,33 @@ class ContentRepositoryImpl implements ContentRepository {
       createdAtMs: DateTime.now().millisecondsSinceEpoch,
     );
     if (_demo) DemoData.I.reels.insert(0, r);
+    // REAL publish: video → Storage, cover → Storage/base64.
+    if (CloudSync.I.attached) {
+      _cloud(() async {
+        String video = r.videoUrl ?? '';
+        String cover = r.cover;
+        if (video.startsWith('/')) {
+          video = await CloudSync.I.uploadVideoFile(video) ?? '';
+        }
+        if (cover.startsWith('/')) {
+          cover = await CloudSync.I.uploadImageFile(cover) ?? cover;
+        }
+        if (video.isEmpty) return; // no transport for video yet — stays local
+        await CloudSync.I.pushPost(
+          Post(
+            id: r.id,
+            userId: r.userId,
+            media: [MediaItem(type: 'video', src: video, aspect: 0.56)],
+            caption: r.caption,
+            hashtags: r.hashtags,
+            location: r.location,
+            music: r.audio.name,
+          ),
+          isReel: true,
+        );
+        await CloudSync.I.bumpPostsCount(_meId, 1);
+      }());
+    }
     return r;
   }
 }
@@ -677,6 +776,14 @@ class SocialRepository {
     DemoData.I.followRequests
         .removeWhere((r) => r['from'] == fromId && r['to'] == _meId);
     _addEdge(fromId, _meId);
+    // REAL: the requester's follow lands on the network graph.
+    if (CloudSync.I.attached) {
+      _cloud(CloudDb.instance.patch({
+        '${CloudConfig.nFollows}/$_meId/followers/$fromId': true,
+        '${CloudConfig.nFollows}/$fromId/following/$_meId': true,
+        '${CloudConfig.nFollowRequests}/$_meId/$fromId': null,
+      }));
+    }
   }
 
   void declineFollowRequest(String fromId) {
@@ -729,12 +836,19 @@ class SocialRepository {
     if (userId == meId || !_demo) return 'noop';
     if (isFollowing(userId)) {
       _removeEdge(meId, userId);
+      if (CloudSync.I.attached) {
+        _cloud(CloudSync.I.pushFollow(
+            target: userId, follow: false, myName: DemoData.I.me.username));
+      }
       return 'unfollowed';
     }
     final target = DemoData.I.userById(userId);
     if (target.isPrivate && !hasRequested(userId)) {
       DemoData.I.followRequests.add({'from': meId, 'to': userId});
       _ref.read(usersVersionProvider.notifier).state++;
+      if (CloudSync.I.attached) {
+        _cloud(CloudSync.I.pushFollowRequest(userId));
+      }
       return 'requested';
     }
     if (target.isPrivate && hasRequested(userId)) {
@@ -745,12 +859,23 @@ class SocialRepository {
       return 'cancelled';
     }
     _addEdge(meId, userId);
+    if (CloudSync.I.attached) {
+      _cloud(CloudSync.I.pushFollow(
+          target: userId, follow: true, myName: DemoData.I.me.username));
+    }
     return 'followed';
   }
 
   /// Owner removes one of their own followers.
-  void removeFollower(String followerId, String ownerId) =>
-      _removeEdge(followerId, ownerId);
+  void removeFollower(String followerId, String ownerId) {
+    _removeEdge(followerId, ownerId);
+    if (CloudSync.I.attached && ownerId == _meId) {
+      _cloud(CloudDb.instance.patch({
+        '${CloudConfig.nFollows}/$ownerId/followers/$followerId': null,
+        '${CloudConfig.nFollows}/$followerId/following/$ownerId': null,
+      }));
+    }
+  }
 
   /// REAL follower list — actual graph edges, mapped to users.
   List<RzUser> followersOf(String userId) {
@@ -860,6 +985,10 @@ class SocialRepository {
     ];
     _persistReports();
     DemoData.I.logActivity('Reported @${DemoData.I.userById(targetId).username}', reason);
+    // REAL moderation queue on the server.
+    if (CloudSync.I.attached) {
+      _cloud(CloudSync.I.pushReport(targetId, reason, ''));
+    }
   }
 
   /// Persisted reports (shown in Help & Support → Reports you've submitted).

@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'app.dart';
 import 'data/local/rz_store.dart';
+import 'data/services/cloud_config.dart';
+import 'data/services/cloud_sync.dart';
 import 'data/services/firebase_service.dart';
 import 'providers/settings_providers.dart' show preloadStringSets;
+import 'providers/sync_bridge.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,16 +22,9 @@ Future<void> main() async {
   ));
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
-  // Persistence first — DemoData restores from the saved session before
-  // any provider reads it; autosave ticks every 6s afterwards.
+  // Persistence first — restores the cached cloud snapshot (warm start).
   await RzStore.I.init();
-
-  // Synchronous caches (followed tags, muted stories) before the first frame.
   await preloadStringSets();
-
-  // Bootstrap Firebase when configured; otherwise Reelzo runs in Demo Mode
-  // with the full in-memory data layer (zero-config instant run).
-  await FirebaseService.instance.initialize();
 
   // Flush state to disk the moment the app leaves the foreground.
   AppLifecycleListener(
@@ -33,5 +32,23 @@ Future<void> main() async {
     onPause: () => RzStore.I.save(),
   );
 
-  runApp(const ProviderScope(child: ReelzoApp()));
+  // v3.0.1+ STARTUP CONTRACT — UI FIRST, ALWAYS.
+  // Cloud boots in the background with a hard ceiling; the splash has its
+  // own watchdog so the user NEVER stares at a frozen splash screen.
+  unawaited(_bootCloud());
+  runApp(ProviderScope(child: const ReelzoApp()));
+}
+
+Future<void> _bootCloud() async {
+  try {
+    await FirebaseService.instance
+        .initialize()
+        .timeout(CloudConfig.bootTimeout, onTimeout: () {
+      FirebaseService.instance.degradeToOffline();
+    });
+  } catch (_) {
+    FirebaseService.instance.degradeToOffline();
+  }
+  // Hook the sync engine's dataset merges into riverpod lookups.
+  CloudSync.onDatasetChanged = bumpDatasetVersion;
 }

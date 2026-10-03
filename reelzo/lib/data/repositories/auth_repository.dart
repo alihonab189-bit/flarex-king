@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,9 +6,13 @@ import 'package:uuid/uuid.dart';
 
 import '../../models/user_model.dart';
 import '../demo/demo_data.dart';
+import '../services/cloud_auth.dart';
+import '../services/cloud_config.dart';
+import '../services/cloud_db.dart';
+import '../services/cloud_sync.dart';
 import '../services/firebase_service.dart';
 
-/// Abstract auth contract — same surface for Firebase & Demo backends.
+/// Abstract auth contract — the REAL Firebase implementation below.
 abstract class AuthRepository {
   RzUser? get currentUser;
   Future<RzUser?> restoreSession();
@@ -28,10 +31,9 @@ abstract class AuthRepository {
   Future<void> deactivate();
   Future<void> deleteAccount();
   Future<void> setPrivate(bool value);
-  /// REAL local credential change (device-local accounts).
   Future<void> changePassword(String newPassword);
-  /// True when [email] + [password] match the stored local credential.
   Future<bool> verifyCredentials(String email, String password);
+  Future<void> sendPasswordReset(String email);
 }
 
 enum OAuthProvider { google, apple }
@@ -41,83 +43,116 @@ class AuthRepositoryImpl implements AuthRepository {
   RzUser? _current;
   AuthRepositoryImpl(this._ref);
 
-  bool get _demo => FirebaseService.instance.demoMode;
-  RzUser? get _demoMe => _demo ? DemoData.I.me : null;
-
   @override
   RzUser? get currentUser => _current;
 
+  // ───────────────────────────────────────────────────── RESTORE ──
   @override
   Future<RzUser?> restoreSession() async {
-    if (_demo) {
-      final prefs = await SharedPreferences.getInstance();
-      final loggedIn = prefs.getBool('rz_demo_logged_in') ?? false;
-      final uid = prefs.getString('rz_demo_uid') ?? DemoData.I.currentUserId;
-      DemoData.I.currentUserId = uid;
-      _current = loggedIn ? _demoMe : null;
-      return _current;
+    // 1) REAL session on Google's identity platform?
+    var signedIn = CloudAuth.instance.isSignedIn;
+    if (!signedIn) {
+      try {
+        signedIn = await CloudAuth.instance.restore();
+      } catch (_) {
+        signedIn = false;
+      }
     }
-    // ── Firebase mode ──────────────────────────────────────────────────
-    // final fbUser = FirebaseAuth.instance.currentUser;
-    // if (fbUser == null) return null;
-    // final doc = await FirebaseFirestore.instance
-    //     .collection('users').doc(fbUser.uid).get();
-    // _current = RzUser.fromFirestore(doc);
-    // return _current;
+    if (signedIn) {
+      final me = await _loadMeOrBootstrap();
+      if (me != null) return me;
+    }
+    // 2) ONE-TIME migration: legacy device-local account → REAL account.
+    final migrated = await _migrateLegacyAccount();
+    if (migrated != null) return migrated;
     return null;
   }
 
+  /// Load users/{uid}; if missing (login on a brand-new device) create a
+  /// minimal REAL profile so the account exists on the network.
+  Future<RzUser?> _loadMeOrBootstrap() async {
+    final uid = CloudAuth.instance.uid;
+    if (uid == null) return null;
+    final node = await _safeUserNode(uid);
+    final email = CloudAuth.instance.email ?? '';
+    String username;
+    String name;
+    String avatar = '';
+    if (node != null) {
+      username = node['username'] as String? ?? _deriveUsername(email);
+      name = node['name'] as String? ?? _deriveName(email);
+      avatar = node['avatar'] as String? ?? '';
+    } else {
+      username = _deriveUsername(email);
+      name = _deriveName(email);
+      final ok = await CloudSync.I.claimUsername(username, uid);
+      if (!ok) username = '${username}_${uid.substring(0, 4)}';
+      await CloudDb.instance.put('${CloudConfig.nUsers}/$uid', {
+        'uid': uid,
+        'username': username,
+        'name': name,
+        'avatar': '',
+        'email': email,
+        'followers': 0,
+        'following': 0,
+        'postsCount': 0,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
+    final me = RzUser(
+      id: uid,
+      username: username,
+      name: name,
+      avatar: avatar,
+      email: email,
+    );
+    DemoData.I.adoptRealUser(me);
+    await CloudSync.I.attach(uid);
+    _current = me;
+    return me;
+  }
+
+  Map<String, dynamic>? _userNodeCache;
+  Future<Map<String, dynamic>?> _safeUserNode(String uid) async {
+    try {
+      final v = await CloudDb.instance.get('${CloudConfig.nUsers}/$uid');
+      return v is Map ? Map<String, dynamic>.from(v) : null;
+    } catch (_) {
+      return _userNodeCache;
+    }
+  }
+
+  String _deriveUsername(String email) {
+    final base = email.split('@').first.toLowerCase().replaceAll(
+        RegExp(r'[^a-z0-9._]'), '');
+    final cleaned = base.length >= 3 ? base : 'flarex_\$base';
+    return cleaned.length > 24 ? cleaned.substring(0, 24) : cleaned;
+  }
+
+  String _deriveName(String email) {
+    final raw = email.split('@').first;
+    final parts = raw
+        .split(RegExp(r'[._\-0-9]+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'FLAREX user';
+    return parts
+        .map((p) => p[0].toUpperCase() + p.substring(1))
+        .join(' ');
+  }
+
+  // ─────────────────────────────────────────────────────── LOGIN ──
   @override
   Future<RzUser> loginWithEmail(String email, String password) async {
-    if (_demo) {
-      await Future.delayed(AppLatency.medium);
-      final me = _demoMe!;
-      // Local accounts validate their stored credential (real check).
-      final stored = await _credentialFor(email);
-      if (stored != null && stored != password) {
-        throw Exception('Incorrect password for this account');
-      }
-      // Remember the credential for future logins.
-      await _storeCredential(email, password);
-      // Keep the profile's email in sync.
-      final i = DemoData.I.users.indexWhere((u) => u.id == me.id);
-      if (i >= 0 && DemoData.I.users[i].email != email) {
-        DemoData.I.users[i] = DemoData.I.users[i].copyWith(email: email);
-      }
-      await _persist(uid: me.id);
-      _current = _demoMe;
-      return _current!;
+    await CloudAuth.instance.signIn(email, password);
+    final me = await _loadMeOrBootstrap();
+    if (me == null) {
+      throw CloudAuthException('profile', 'Could not load your profile.');
     }
-    // FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password)
-    throw UnimplementedError('Wire FirebaseAuth here');
+    return me;
   }
 
-  @override
-  Future<RzUser> loginWithPhone(String phone, String otp) async {
-    if (_demo) {
-      await Future.delayed(AppLatency.fast);
-      final me = _demoMe!;
-      await _persist(uid: me.id);
-      _current = me;
-      return me;
-    }
-    // ConfirmationResult → confirm(otp) → load profile
-    throw UnimplementedError('Wire phone auth here');
-  }
-
-  @override
-  Future<RzUser> loginWithOAuth(OAuthProvider provider) async {
-    if (_demo) {
-      await Future.delayed(AppLatency.medium);
-      final me = _demoMe!;
-      await _persist(uid: me.id);
-      _current = me;
-      return me;
-    }
-    // google_sign_in / sign_in_with_apple → credential → signInWithCredential
-    throw UnimplementedError('Wire OAuth here');
-  }
-
+  // ────────────────────────────────────────────────────── SIGNUP ──
   @override
   Future<RzUser> signup({
     required String name,
@@ -125,145 +160,243 @@ class AuthRepositoryImpl implements AuthRepository {
     required String email,
     required String password,
   }) async {
-    if (_demo) {
-      await Future.delayed(AppLatency.medium);
-      // Username must be unique + well-formed (Edit Profile enforces the
-      // same rules later — keep them consistent from day one).
-      final uname = username.trim().toLowerCase();
-      if (uname.length < 3 || uname.length > 30) {
-        throw Exception('Username must be 3–30 characters');
-      }
-      if (!RegExp(r'^[a-z0-9._]+$').hasMatch(uname)) {
-        throw Exception('Only letters, numbers, dots & underscores allowed');
-      }
-      if (DemoData.I.users.any((u) => u.username.toLowerCase() == uname)) {
-        throw Exception('Username @$uname is already taken');
-      }
-      final nu = RzUser(
-        id: 'me_${const Uuid().v4().substring(0, 6)}',
-        username: uname,
-        name: name,
-        avatar: 'assets/demo/avatars/user_01.png',
-        email: email,
-        followers: 0,
-        following: 0,
-        postsCount: 0,
-      );
-      DemoData.I.users.add(nu);
-      DemoData.I.currentUserId = nu.id;
-      await _storeCredential(email, password);
-      await _persist(uid: nu.id);
-      _current = nu;
-      return nu;
+    final uname = username.trim().toLowerCase();
+    if (uname.length < 3 || uname.length > 30) {
+      throw CloudAuthException('uname-len', 'Username must be 3–30 characters');
     }
-    // createUserWithEmailAndPassword → write profile doc
-    throw UnimplementedError('Wire signup here');
+    if (!RegExp(r'^[a-z0-9._]+$').hasMatch(uname)) {
+      throw CloudAuthException(
+          'uname-chars', 'Only letters, numbers, dots & underscores allowed');
+    }
+    // REAL account on Google's identity platform.
+    await CloudAuth.instance.signUp(email, password);
+    final uid = CloudAuth.instance.uid!;
+    // REAL global username lock (fails when someone got it first).
+    final claimed = await CloudSync.I.claimUsername(uname, uid);
+    if (!claimed) {
+      await CloudAuth.instance.deleteAccount(); // roll back the auth account
+      throw CloudAuthException('uname-taken', 'Username @$uname is already taken');
+    }
+    final me = RzUser(
+      id: uid,
+      username: uname,
+      name: name.trim().isEmpty ? _deriveName(email) : name.trim(),
+      avatar: '',
+      email: email.trim(),
+    );
+    await CloudDb.instance.put('${CloudConfig.nUsers}/$uid', {
+      'uid': uid,
+      'username': uname,
+      'name': me.name,
+      'avatar': '',
+      'email': me.email,
+      'accountType': 'personal',
+      'isPrivate': false,
+      'followers': 0,
+      'following': 0,
+      'postsCount': 0,
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    DemoData.I.adoptRealUser(me);
+    await CloudSync.I.attach(uid);
+    _current = me;
+    return me;
   }
 
+  // ────────────────────────────── LEGACY (v2.x) ACCOUNT MIGRATION ──
+  /// Old builds stored a device-local account. This creates the REAL
+  /// Firebase account with the SAME email+password so long-time users keep
+  /// their identity. Runs at most once; removes the legacy flag either way.
+  Future<RzUser?> _migrateLegacyAccount() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool('rz_migrated_v31') == true) return null;
+      final loggedIn = p.getBool('rz_demo_logged_in') ?? false;
+      final raw = p.getString('rz_credentials_v1');
+      if (!loggedIn || raw == null) {
+        await p.setBool('rz_migrated_v31', true);
+        return null;
+      }
+      final creds = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      if (creds.isEmpty) return null;
+      final email = creds.keys.last;
+      final password = '${creds[email]}';
+      await p.setBool('rz_migrated_v31', true);
+      if (email.isEmpty || password.isEmpty) return null;
+
+      // Create the REAL account (or sign in if it already exists).
+      try {
+        await CloudAuth.instance.signUp(email, password);
+      } on CloudAuthException catch (e) {
+        if (e.code != 'EMAIL_EXISTS') return null;
+        try {
+          await CloudAuth.instance.signIn(email, password);
+        } on CloudAuthException {
+          return null; // password differs — user logs in manually
+        }
+      }
+      final uid = CloudAuth.instance.uid;
+      if (uid == null) return null;
+
+      // Carry over the old profile identity (username/name if present).
+      final oldMe = DemoData.I.currentUserId.isNotEmpty &&
+              DemoData.I.users.any((u) => u.id == DemoData.I.currentUserId)
+          ? DemoData.I.userById(DemoData.I.currentUserId)
+          : null;
+      var uname = (oldMe?.username.isNotEmpty ?? false)
+          ? oldMe!.username.toLowerCase()
+          : _deriveUsername(email);
+      if (uname.length < 3) uname = _deriveUsername(email);
+      final claimed = await CloudSync.I.claimUsername(uname, uid);
+      if (!claimed) uname = '${uname}_$uid'.substring(0, 30);
+      final me = RzUser(
+        id: uid,
+        username: uname,
+        name: oldMe?.name ?? _deriveName(email),
+        avatar: (oldMe?.avatar.startsWith('http') ?? false)
+            ? oldMe!.avatar
+            : '',
+        email: email,
+      );
+      await CloudDb.instance.put('${CloudConfig.nUsers}/$uid', {
+        'uid': uid,
+        'username': uname,
+        'name': me.name,
+        'avatar': me.avatar,
+        'email': email,
+        'bio': oldMe?.bio ?? '',
+        'accountType': oldMe?.accountType.name ?? 'personal',
+        'isPrivate': oldMe?.isPrivate ?? false,
+        'followers': 0,
+        'following': 0,
+        'postsCount': 0,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+      });
+      // Clean cut from the fake dataset — real account, real (empty) world.
+      DemoData.I.adoptRealUser(me);
+      await CloudSync.I.attach(uid);
+      _current = me;
+      return me;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ────────────────────────────────────────────────────── LOGOUT ──
   @override
   Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('rz_demo_logged_in', false);
+    await CloudAuth.instance.signOut();
+    await CloudSync.I.detach();
+    DemoData.I.signOutLocally();
     _current = null;
   }
 
   @override
   Future<void> updateAccountType(AccountType type) async {
-    if (_demo) {
-      final i = DemoData.I.users.indexWhere((u) => u.id == DemoData.I.currentUserId);
-      DemoData.I.users[i] = DemoData.I.users[i].copyWith(accountType: type);
-      _current = DemoData.I.users[i];
-    }
-    // Firestore update
+    final me = _current;
+    if (me == null) return;
+    final nu = me.copyWith(accountType: type);
+    _current = nu;
+    DemoData.I.upsertUser(nu);
+    unawaitedCloud(CloudSync.I.pushProfile(nu));
   }
 
   @override
   Future<void> switchAccount(String userId) async {
-    if (_demo) {
-      await _persist(uid: userId, loggedIn: true);
-      DemoData.I.currentUserId = userId;
-      _current = DemoData.I.userById(userId);
-    }
+    // REAL multi-account: the signed-out session → login screen.
+    await logout();
+    throw CloudAuthException(
+        'switch', 'Sign in with the other account to switch.');
   }
 
   @override
   Future<void> deactivate() async {
-    if (_demo) {
-      // REAL local deactivation: clear the persisted session + autosaved
-      // state so the next launch starts fresh (like a signed-out device).
-      await logout();
-      final p = await SharedPreferences.getInstance();
-      await p.remove('rz_state_v1');
-    }
+    // REAL deactivation: clear the local cache, keep the cloud account.
+    await logout();
+    final p = await SharedPreferences.getInstance();
+    await p.remove('rz_state_v2');
   }
 
   @override
   Future<void> deleteAccount() async {
-    if (_demo) {
-      // REAL delete: wipe autosaved world + session, then sign out.
-      await logout();
-      final p = await SharedPreferences.getInstance();
-      await p.clear();
+    final uid = CloudAuth.instance.uid;
+    if (uid != null) {
+      final uname = _current?.username.toLowerCase();
+      await CloudDb.instance.remove('${CloudConfig.nUsers}/$uid');
+      if (uname != null && uname.isNotEmpty) {
+        await CloudDb.instance.remove('${CloudConfig.nUsernames}/$uname');
+      }
+      await CloudDb.instance.remove('${CloudConfig.nFollows}/$uid');
+      await CloudDb.instance.remove('${CloudConfig.nUserChats}/$uid');
+      await CloudDb.instance.remove('${CloudConfig.nSaves}/$uid');
+      await CloudDb.instance.remove('${CloudConfig.nStories}/$uid');
+      await CloudDb.instance.remove('${CloudConfig.nLives}/$uid');
     }
+    await CloudAuth.instance.deleteAccount();
+    await CloudSync.I.detach();
+    DemoData.I.signOutLocally();
+    final p = await SharedPreferences.getInstance();
+    await p.clear();
+    _current = null;
   }
 
   @override
   Future<void> setPrivate(bool value) async {
-    if (_demo) {
-      final i = DemoData.I.users.indexWhere((u) => u.id == DemoData.I.currentUserId);
-      DemoData.I.users[i] = DemoData.I.users[i].copyWith(isPrivate: value);
-      _current = DemoData.I.users[i];
-    }
+    final me = _current;
+    if (me == null) return;
+    final nu = me.copyWith(isPrivate: value);
+    _current = nu;
+    DemoData.I.upsertUser(nu);
+    unawaitedCloud(CloudSync.I.pushProfile(nu));
   }
-
-  // ── REAL local credential store (email → password) ────────────────────
-  static const _credKey = 'rz_credentials_v1';
-
-  Future<Map<String, String>> _credentials() async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      final raw = p.getString(_credKey);
-      if (raw == null) return {};
-      return Map<String, String>.from(jsonDecode(raw) as Map);
-    } catch (_) {
-      return {};
-    }
-  }
-
-  Future<String?> _credentialFor(String email) async =>
-      (await _credentials())[email.trim().toLowerCase()];
-
-  Future<void> _storeCredential(String email, String password) async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      final map = await _credentials();
-      map[email.trim().toLowerCase()] = password;
-      await p.setString(_credKey, jsonEncode(map));
-    } catch (_) {}
-  }
-
-  @override
-  Future<bool> verifyCredentials(String email, String password) async =>
-      await _credentialFor(email) == password;
 
   @override
   Future<void> changePassword(String newPassword) async {
-    final me = _current ?? _demoMe;
-    if (me == null) return;
-    final email = me.email.isNotEmpty ? me.email : 'me@flarex.app';
-    await _storeCredential(email, newPassword);
+    if (newPassword.length < 6) {
+      throw CloudAuthException('weak', 'Password must be at least 6 characters.');
+    }
+    await CloudAuth.instance.changePassword(newPassword);
   }
 
-  Future<void> _persist({required String uid, bool loggedIn = true}) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('rz_demo_logged_in', loggedIn);
-    await prefs.setString('rz_demo_uid', uid);
+  @override
+  Future<bool> verifyCredentials(String email, String password) async {
+    try {
+      await CloudAuth.instance.signIn(email, password);
+      return true;
+    } on CloudAuthException {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) async {
+    await CloudAuth.instance.sendPasswordReset(email);
+  }
+
+  // ───────────────────────────────── HONEST FEATURE GATES ──
+  @override
+  Future<RzUser> loginWithPhone(String phone, String otp) async {
+    throw CloudAuthException('phone',
+        'Phone login activates with SMS credits — use email for now.');
+  }
+
+  @override
+  Future<RzUser> loginWithOAuth(OAuthProvider provider) async {
+    throw CloudAuthException(
+        'oauth',
+        provider == OAuthProvider.google
+            ? 'Google login is coming in the next update — use email for now.'
+            : 'Apple login is coming in the next update — use email for now.');
   }
 }
 
-/// Convenience latency holder (avoids importing constants everywhere).
+/// Fire-and-forget with swallowed errors (cloud retries on its own loop).
+void unawaitedCloud(Future<void> f) {
+  f.catchError((_) {});
+}
+
+/// Convenience latency holder (kept for older call sites).
 class AppLatency {
   static const fast = Duration(milliseconds: 350);
   static const medium = Duration(milliseconds: 700);
-  static final rng = Random();
 }

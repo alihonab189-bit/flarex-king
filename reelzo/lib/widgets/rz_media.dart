@@ -1,9 +1,12 @@
+import 'dart:convert' show base64Decode;
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_colors.dart';
+import '../data/services/cloud_db.dart';
 
 /// Universal media renderer — resolves network / local-file / asset sources
 /// in one widget. Used by feeds, grids, stories, chat, marketplace and
@@ -42,6 +45,26 @@ class RzMediaImage extends StatelessWidget {
   }
 
   Widget _core(BoxFit f) {
+    // Cloud-synced small media (RTDB base64 fallback channel)
+    if (src.startsWith('rtdb://')) {
+      return _FetchedImage(
+        fetcher: () => CloudDb.instance.fetchMedia(src),
+        fit: f,
+        width: width,
+        height: height,
+      );
+    }
+    // Inline base64 data URL (real avatars / thumbnails)
+    if (src.startsWith('data:')) {
+      return _FetchedImage(
+        fetcher: () async => Uint8List.fromList(src.contains(',')
+            ? base64Decode(src.split(',')[1])
+            : <int>[]),
+        fit: f,
+        width: width,
+        height: height,
+      );
+    }
     // Remote
     if (src.startsWith('http')) {
       return CachedNetworkImage(
@@ -74,7 +97,23 @@ class RzMediaImage extends StatelessWidget {
         ),
       );
     }
-    // Bundled asset
+    // Bundled asset / empty (placeholder gradient tile)
+    if (src.isEmpty) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF2A1B3D), Color(0xFF12101C)],
+          ),
+        ),
+        child: Icon(Icons.person_rounded,
+            color: RzColors.textTertiary,
+            size: (width ?? 44) * 0.5),
+      );
+    }
     return Image.asset(
       src,
       fit: f,
@@ -145,5 +184,71 @@ class RzMediaImage extends StatelessWidget {
       return ClipRRect(borderRadius: borderRadius!, child: body);
     }
     return body;
+  }
+}
+
+/// Fetches bytes asynchronously (rtdb:// refs / data: URLs) then renders.
+class _FetchedImage extends StatefulWidget {
+  final Future<Uint8List?> Function() fetcher;
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+  const _FetchedImage({
+    required this.fetcher,
+    required this.fit,
+    this.width,
+    this.height,
+  });
+  @override
+  State<_FetchedImage> createState() => _FetchedImageState();
+}
+
+class _FetchedImageState extends State<_FetchedImage> {
+  Uint8List? _bytes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final b = await widget.fetcher();
+      if (mounted) {
+        setState(() {
+          _bytes = b;
+          _failed = b == null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bytes != null) {
+      return Image.memory(
+        _bytes!,
+        fit: widget.fit,
+        width: widget.width,
+        height: widget.height,
+        gaplessPlayback: true,
+      );
+    }
+    return Container(
+      width: widget.width,
+      height: widget.height,
+      color: RzColors.surfaceHigh,
+      child: _failed
+          ? const Icon(Icons.broken_image_outlined,
+              color: RzColors.textTertiary)
+          : const Padding(
+              padding: EdgeInsets.all(18),
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+    );
   }
 }

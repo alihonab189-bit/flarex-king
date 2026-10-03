@@ -31,8 +31,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   Future<void> _decide() async {
-    await ref.read(bootstrapProvider.future);
-    await Future.delayed(const Duration(milliseconds: 1300));
+    // v3.0.1+ WATCHDOG: bootstrap gets a hard ceiling — the route decision
+    // ALWAYS fires, so the splash can never hang (even offline / locked).
+    try {
+      await ref
+          .read(bootstrapProvider.future)
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
+    await Future.delayed(const Duration(milliseconds: 900));
     if (!mounted) return;
     final session = ref.read(sessionProvider).valueOrNull;
     if (session != null) {
