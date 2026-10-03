@@ -9,10 +9,10 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
-const APK_PATH = "/FLAREX-KING-v2.8.1-FINAL.apk";
+const APK_PATH = "/FLAREX-KING-v2.9.0.apk";
 
 const facts = [
-  { label: "Version", value: "2.8.1 (build 20)" },
+  { label: "Version", value: "2.9.0 (build 21)" },
   { label: "Package", value: "com.reelzo.reelzo" },
   { label: "Size", value: "67.3 MB" },
   { label: "ABIs", value: "arm64-v8a · armeabi-v7a" },
@@ -45,14 +45,14 @@ export default function Home() {
             FLAREX KING
           </h1>
           <p className="text-zinc-400 text-sm sm:text-base">
-            Latest release APK — v2.8.1, fresh build, ready to install.
+            Latest release APK — v2.9.0, fresh build, ready to install.
           </p>
         </header>
 
         <Card className="mt-8 border-zinc-800 bg-zinc-900/60 backdrop-blur">
           <CardHeader className="text-center">
             <CardTitle className="text-lg sm:text-xl text-zinc-100">
-              FLAREX-KING-v2.8.1-FINAL.apk
+              FLAREX-KING-v2.9.0.apk
             </CardTitle>
             <CardDescription>
               Same certificate since v2.2.0 — installs directly over any older
@@ -124,7 +124,7 @@ export default function Home() {
       </main>
 
       <footer className="mt-auto border-t border-zinc-900 py-4 text-center text-xs text-zinc-600">
-        FLAREX KING · v2.8.1 (20) · com.reelzo.reelzo
+        FLAREX KING · v2.9.0 (21) · com.reelzo.reelzo
       </footer>
     </div>
   );

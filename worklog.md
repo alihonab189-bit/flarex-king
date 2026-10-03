@@ -737,3 +737,17 @@ Work Log:
 
 Stage Summary:
 - v2.8.1 rebuilt and delivered as FLAREX-KING-v2.8.1-FINAL.apk. Delivery-failure root cause still suspected platform-side (wipe-before-sync or post-compaction file-push breakage). Next: web preview download page as chat-bypass channel.
+
+---
+Task ID: 26
+Agent: main (Super Z)
+Task: User received v2.8.1 (web page channel worked!) + requested 6 features: Sponsored→Ads, Sports subscription off, post 3-dot nav-bar fix, reel share inline (no link), group settings discoverable, profile edit instant-reflect, + "high level" polish. Ship v2.9.0.
+
+Work Log:
+- CODE (commit 1537582): meProvider now watches usersVersionProvider (profile edits reflect instantly — the old provider was stale-snapshot). sendShare rewired: Message.media = 'reel:<id>|<cover>' / 'post:<id>|<cover>' → chat bubble renders INLINE MEDIA CARD (cover+play+caption, tap → sets activeReelIndexProvider → /reels, or /post/:id); story-quote shares render image+text card; legacy URL shares render underlined link. Chat list preview: 🎬 reel / 📸 post / ↩️ story. Group: chat header tap + chat-list long-press 'Group settings · add members' → /group-info (add/rename/mute/leave all live there). Post 3-dot: isScrollControlled+useSafeArea+SingleChildScrollView — never under nav bar. Sports: AppBar Pro pill + Upgrade banner REMOVED, all matches FREE·ADS (chip HD·ADS/FREE·ADS), match_viewer paywall unreachable (_startBroadcast(false) always), subscription screens left dormant for future merchant account. Sponsored→Ads: 9 user-visible strings (feed/reels/stories/live/catalog).
+- VERSION 2.9.0+21 (pubspec+constants+hub+terms+about). Analyze: 0 errors.
+- WIPE 14 hit mid-turn (toolchain gone; git+source+web survived). Rebuilt env. BUILD WAR (10th+11th): rootfs 9.9G chronically full. KEY DISCOVERIES: (a) du -x undercounts overlay — df is truth; (b) setup_env's NDK STUB step is MANDATORY pre-build — skipped it → AGP auto-downloaded real NDK 2.2G mid-build → ENOSPC ×3; (c) PolarFS (/tmp/my-project) fast sequential (120MB/s) but catastrophic small-file I/O (gradle transforms stall) — pub-cache OK there via PUB_CACHE env (no symlinks — blocked!); (d) successful recipe: delete NDK+web_sdk+cmdline-tools+engine non-arm+build leftovers → 5.2G free → build consumes it all and dies AT THE TAIL but app-release.apk (371.4MB) IS WRITTEN → delete intermediates+transforms+modules → strip_sign_v282.sh → done.
+- SIGN: ZIPALIGN OK; cert SHA-256 95413b3e… unchanged; 2.9.0 (21) FLAREX KING; 67.3MB → download/FLAREX-KING-v2.9.0.apk (md5 c81cb595…).
+
+Stage Summary:
+- v2.9.0 delivered. All 6 user items implemented. Next: refresh web download page (re-init fullstack env, update public/ + version facts) for the dual-channel delivery.
