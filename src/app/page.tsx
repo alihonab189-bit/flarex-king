@@ -9,19 +9,19 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
-const APK_PATH = "/FLAREX-KING-v2.9.0.apk";
+const APK_PATH = "/FLAREX-KING-v3.1.0.apk";
 
 const facts = [
-  { label: "Version", value: "2.9.0 (build 21)" },
+  { label: "Version", value: "3.1.0 (build 24)" },
   { label: "Package", value: "com.reelzo.reelzo" },
-  { label: "Size", value: "67.3 MB" },
-  { label: "ABIs", value: "arm64-v8a · armeabi-v7a" },
+  { label: "Size", value: "48.2 MB" },
+  { label: "Backend", value: "REAL Firebase cloud" },
 ];
 
 const steps = [
   {
     title: "Download",
-    body: "Tap the Download button above. On Android the APK (67 MB) saves to your Downloads folder. Wi-Fi recommended.",
+    body: "Tap the Download button above. On Android the APK (48 MB) saves to your Downloads folder. Wi-Fi recommended.",
   },
   {
     title: "Allow install",
@@ -45,18 +45,20 @@ export default function Home() {
             FLAREX KING
           </h1>
           <p className="text-zinc-400 text-sm sm:text-base">
-            Latest release APK — v2.9.0, fresh build, ready to install.
+            v3.1.0 — REAL accounts on Firebase. Every user, post, reel,
+            story, chat and follow now syncs live across all devices.
           </p>
         </header>
 
         <Card className="mt-8 border-zinc-800 bg-zinc-900/60 backdrop-blur">
           <CardHeader className="text-center">
             <CardTitle className="text-lg sm:text-xl text-zinc-100">
-              FLAREX-KING-v2.9.0.apk
+              FLAREX-KING-v3.1.0.apk
             </CardTitle>
             <CardDescription>
               Same certificate since v2.2.0 — installs directly over any older
-              version without losing data.
+              version without losing data. Your old local account migrates
+              automatically on first launch.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
@@ -67,7 +69,7 @@ export default function Home() {
                 className="w-full sm:w-auto h-14 px-10 text-base font-semibold bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-black shadow-lg shadow-orange-950/50"
               >
                 <a href={APK_PATH} download>
-                  ⬇ Download APK (67.3 MB)
+                  ⬇ Download APK (48.2 MB)
                 </a>
               </Button>
             </div>
@@ -120,11 +122,10 @@ export default function Home() {
         <p className="mt-8 text-center text-xs text-zinc-600">
           If the download stops midway, your phone storage may be full — free
           at least 300 MB and try again.
-        </p>
-      </main>
+        </p>      </main>
 
       <footer className="mt-auto border-t border-zinc-900 py-4 text-center text-xs text-zinc-600">
-        FLAREX KING · v2.9.0 (21) · com.reelzo.reelzo
+        FLAREX KING · v3.1.0 (24) · com.reelzo.reelzo
       </footer>
     </div>
   );
