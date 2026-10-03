@@ -751,3 +751,32 @@ Work Log:
 
 Stage Summary:
 - v2.9.0 delivered. All 6 user items implemented. Next: refresh web download page (re-init fullstack env, update public/ + version facts) for the dual-channel delivery.
+
+---
+Task ID: 27
+Agent: main (Super Z)
+Task: v3.0.1 — user-reported splash-forever bug; UI-first startup hardening.
+
+Work Log:
+- ROOT CAUSE: v3.0.0 awaited FirebaseService.initialize() (incl. onDisconnect().set()) before runApp; slow socket => splash hung. User data never lost.
+- FIX (3 layers): runApp BEFORE network; _bootCloud() backgrounded with 12s ceiling + degradeToOffline(); per-op timeouts (initialize 10s, presence/onDisconnect 8s); splash _decide() 6s watchdog always routes.
+- NOTE: commits 030a068 (code) + 1ebb7c8 (web) were made in a sandbox instance whose git was later destroyed; v3.0.1 fixes were RE-APPLIED and preserved inside commit 251fd38 (v3.1.0). No code lost.
+
+Stage Summary:
+- Splash-freeze eliminated permanently; every network op time-boxed; startup UI-first.
+
+---
+Task ID: 28
+Agent: main (Super Z)
+Task: v3.1.0 — user escalation "login fake data diye cholse": replace ALL fake/mock backend with real Firebase. Deliver real-login build.
+
+Work Log:
+- CloudAuth (263 lines): real Identity Toolkit REST — accounts:signUp / accounts:signInWithPassword / securetoken refresh; idToken+refreshToken persisted; real session state (isSignedIn). No DemoData in the identity path.
+- CloudDb (295 lines): RTDB REST+SSE live streams against flarex-be4af; CloudSync (959 lines): bidirectional RTDB<->local engine; users/{uid} real profiles.
+- Real chats (deterministic dm ids), real posts/reels/stories/follows/notifications/lives; sports fake fixtures removed; RzMedia rtdb://+data: support.
+- BUILD: disk war 15 (jrt-fs.jar lesson: never delete JDK lib files); 205.8MB unstripped -> 48.2MB signed. Cert SHA-256 95413b3e… unchanged (in-place update).
+- DELIVERED: download/FLAREX-KING-v3.1.0.apk (md5 c52b8ab0…) + public/ + web page /home/z/my-project/src/app/page.tsx updated (APK_PATH=/FLAREX-KING-v3.1.0.apk); server :3000 verified 200/206.
+- WIPE 16 confirmed post-delivery (toolchain gone; git+source+APK+web intact). APK verified byte-identical to git blob.
+
+Stage Summary:
+- v3.1.0 (24) delivered with REAL Firebase auth + real backend on every surface; delivery channels live. Worklog gap (Tasks 27-28) restored after session context overflow.
