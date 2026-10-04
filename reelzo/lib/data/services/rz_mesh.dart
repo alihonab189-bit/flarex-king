@@ -120,6 +120,25 @@ class RzMesh {
 
   bool get started => _started;
   int get linkCount => _links.values.where((l) => l.up).length;
+
+  /// NodeIds with a live TCP link right now (agent heal input).
+  Set<String> get linkedIds => _links.keys.toSet();
+
+  /// v4.2.0 — agent entry: re-dial a known peer by nodeId.
+  void reconnect(String nodeId) {
+    final p = peers[nodeId];
+    if (p == null || _links.containsKey(nodeId)) return;
+    unawaited(_connectPeer(p));
+  }
+
+  /// v4.2.0 — agent entry: flush the store-and-forward outbox immediately.
+  void flushOutboxNow() => unawaited(_flushOutbox());
+
+  /// v4.2.0 — agent entry: queue chunk fetches for a media manifest.
+  void requestManifestChunks(Map manifest) {
+    unawaited(fetchMissingChunks(manifest));
+  }
+
   List<MeshPeer> get peerList => peers.values.toList()
     ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
 

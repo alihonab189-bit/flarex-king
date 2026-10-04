@@ -14,6 +14,7 @@ import '../../models/user_model.dart';
 import '../demo/demo_data.dart';
 import '../demo/demo_social.dart'
     show AudioRoom, Fundraiser, MarketItem, RzEvent;
+import 'rz_agent.dart';
 import 'rz_chunk_vault.dart';
 import 'rz_mesh.dart';
 import 'rz_node_db.dart';
@@ -108,6 +109,9 @@ class RzSync {
     );
 
     RzStatus.I.startPresence(uid);
+    // v4.2.0 — wake the Smart AI Agent. Every device now runs its own
+    // autonomous network intelligence (heal / deliver / prefetch / guard).
+    RzAgent.I.start();
     _expireTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _expireStale();
     });
@@ -121,6 +125,7 @@ class RzSync {
     _subs.clear();
     _expireTimer?.cancel();
     RzStatus.I.stopPresence();
+    RzAgent.I.stop();
     _uid = null;
   }
 
@@ -186,15 +191,22 @@ class RzSync {
   }
 
   bool _isOnline(dynamic presence, String nodeId) {
-    if (presence is! Map) return false;
-    final p = presence[nodeId];
-    if (p is! Map) return false;
-    final ts = (p['ts'] as num?)?.toInt() ?? 0;
-    // Real presence: heartbeat < 2 min old OR live mesh link right now.
-    final fresh =
-        DateTime.now().millisecondsSinceEpoch - ts < 120 * 1000;
-    final linked = RzMesh.I.peers[nodeId]?.linked ?? false;
-    return fresh || linked;
+    // v4.2.0 ACTIVE/INACTIVE — three independent live signals:
+    //  1. heartbeat in the presence tree (< 2 min, incl. mesh gossip),
+    //  2. a live TCP link to that FLAREX number right now,
+    //  3. a fresh discovery beacon (< 20 s) from that device.
+    // Any one of them means the user is ACTIVE.
+    final p = presence is Map ? presence[nodeId] : null;
+    if (p is Map) {
+      final ts = (p['ts'] as num?)?.toInt() ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch - ts < 120 * 1000) {
+        return true;
+      }
+    }
+    final peer = RzMesh.I.peers[nodeId];
+    if (peer == null) return false;
+    if (peer.linked) return true;
+    return DateTime.now().difference(peer.lastSeen).inSeconds < 20;
   }
 
   Future<void> _mergePosts() async {
