@@ -14,7 +14,7 @@ import 'terms_screen.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String _version = '3.1.0';
+  static const String _version = '3.2.0';
   static const String _build = '20';
 
   Future<void> _openWebsite(BuildContext context) async {
