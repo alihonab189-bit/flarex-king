@@ -59,6 +59,58 @@ class RzMesh {
   final List<String> _seenOrder = [];
   final _rng = Random.secure();
 
+  // v4.2.0 FLAREX STORAGE GRID — every device contributes its 3GB vault to
+  // one huge distributed pool (3B users = 9B GB). Beacons announce each
+  // device's used/quota; this map aggregates them live.
+  final Map<String, ({int used, int quota})> _peerCapacity = {};
+
+  // v4.2.0 LIVE THROUGHPUT — real bytes over the mesh sockets.
+  int bytesOut = 0; // sent on our links (all envelopes)
+  int bytesIn = 0; // chunk payload bytes received
+  int chunkBytesIn = 0; // media chunk bytes received only
+  DateTime _throughputWindowStart = DateTime.now();
+  int _windowBytes = 0;
+  double _lastThroughputBps = 0;
+
+  void _noteBytesIn(int n) {
+    bytesIn += n;
+    chunkBytesIn += n;
+    _windowBytes += n;
+    final dt = DateTime.now().difference(_throughputWindowStart).inMilliseconds;
+    if (dt >= 3000) {
+      _lastThroughputBps = _windowBytes * 1000 / dt;
+      _windowBytes = 0;
+      _throughputWindowStart = DateTime.now();
+    }
+  }
+
+  double get throughputBps => _lastThroughputBps;
+
+  /// Devices in the grid (me + every beaconing peer with a capacity).
+  int get gridDevices =>
+      1 +
+      _peerCapacity.keys
+          .where((id) => peers.containsKey(id))
+          .length;
+
+  /// Total LIVE pool: my vault quota + every peer's announced quota.
+  int get poolQuotaBytes {
+    var total = RzChunkVault.I.quotaBytes;
+    _peerCapacity.forEach((id, c) {
+      if (peers.containsKey(id)) total += c.quota;
+    });
+    return total;
+  }
+
+  /// Total USED across the live pool.
+  int get poolUsedBytes {
+    var total = RzChunkVault.I.usedBytes;
+    _peerCapacity.forEach((id, c) {
+      if (peers.containsKey(id)) total += c.used;
+    });
+    return total;
+  }
+
   final StreamController<MeshEvent> _events =
       StreamController<MeshEvent>.broadcast();
   Stream<MeshEvent> get events => _events.stream;
@@ -99,6 +151,14 @@ class RzMesh {
       });
       _started = true;
       _restorePeerHistory();
+      // v4.2.0 CHAIN CONNECT — dial every peer we have EVER seen the moment
+      // the engine starts (login). No waiting for the next beacon wave:
+      // users are chained into the network within milliseconds of login.
+      unawaited(_chainConnect());
+      // Beacon burst — 3 rapid announcements so fresh peers find us fast.
+      _beacon();
+      Timer(const Duration(milliseconds: 250), _beacon);
+      Timer(const Duration(milliseconds: 600), _beacon);
       unawaited(_flushOutbox());
       _events.add(MeshEvent(MeshEventType.started, {}));
       debugPrint('RzMesh started — node $_myId on :$dataPort');
@@ -150,6 +210,14 @@ class RzMesh {
         final ip = dg.address.address;
         _upsertPeer(id, ip, (j['tcp'] ?? dataPort) as int,
             name: '${j['name'] ?? ''}', handle: '${j['handle'] ?? ''}');
+        // v4.2.0 STORAGE GRID — track every device's vault contribution.
+        final cap = j['cap'];
+        if (cap is List && cap.length >= 2) {
+          _peerCapacity[id] = (
+            used: (cap[0] as num?)?.toInt() ?? 0,
+            quota: (cap[1] as num?)?.toInt() ?? 0,
+          );
+        }
       } catch (_) {}
     });
     _beacon();
@@ -157,6 +225,9 @@ class RzMesh {
 
   void _beacon() {
     try {
+      // v4.2.0: beacons now also announce ACTIVE presence ('on') and this
+      // device's contribution to the FLAREX STORAGE GRID ('cap').
+      final vault = RzChunkVault.I;
       _udp?.send(
         utf8.encode(jsonEncode({
           't': 'beacon',
@@ -164,6 +235,8 @@ class RzMesh {
           'name': _myName,
           'handle': _myHandle,
           'tcp': dataPort,
+          'on': 1,
+          'cap': [vault.usedBytes, vault.quotaBytes],
           'ts': DateTime.now().millisecondsSinceEpoch,
         })),
         InternetAddress('255.255.255.255'),
@@ -186,6 +259,24 @@ class RzMesh {
     });
     if (reach.isEmpty) return;
     link.send({'t': 'route-adv', 'from': _myId, 'reach': reach});
+  }
+
+  /// v4.2.0 CHAIN CONNECT — dial every peer from restored history in
+  /// parallel (small stagger to avoid a connect storm). This is what makes
+  /// "login holei shob user ekta chain e connect hoye jay" real.
+  Future<void> _chainConnect() async {
+    final targets = peers.values
+        .where((p) => p.ip.isNotEmpty && !_links.containsKey(p.nodeId))
+        .toList();
+    var stagger = 0;
+    for (final p in targets) {
+      Future.delayed(Duration(milliseconds: stagger), () {
+        if (_started && !_links.containsKey(p.nodeId)) {
+          unawaited(_connectPeer(p));
+        }
+      });
+      stagger = (stagger + 40) % 400;
+    }
   }
 
   Map<String, int> _directReach() {
@@ -333,6 +424,7 @@ class RzMesh {
         unawaited(RzNodeDB.I.put('${RzDbPaths.nMeshPeers}/$id', p.toJson()));
         unawaited(_sendManifest(link));
         unawaited(_sendRouteAdv(link));
+        unawaited(_sendPresence(link));
         break;
 
       case 'welcome':
@@ -357,6 +449,21 @@ class RzMesh {
           _events.add(MeshEvent(MeshEventType.peerLinked, {'peer': p}));
           unawaited(_sendManifest(link));
           unawaited(_sendRouteAdv(link));
+          unawaited(_sendPresence(link));
+        }
+        break;
+
+      case 'presence':
+        // v4.2.0 ACTIVE/INACTIVE — a peer telling us which FLAREX numbers
+        // are live right now (us + its own links). Each id lands in the
+        // presence tree with a fresh heartbeat so the app sees ACTIVE.
+        final ids = (j['ids'] as List?) ?? const [];
+        final now = DateTime.now().millisecondsSinceEpoch;
+        for (final raw in ids) {
+          final pid = '$raw';
+          if (pid == _myId || !RzId.valid(pid)) continue;
+          unawaited(
+              RzNodeDB.I.put('${RzDbPaths.nPresence}/$pid', {'ts': now}));
         }
         break;
 
@@ -438,8 +545,25 @@ class RzMesh {
       if (link.handshook) {
         await _sendManifest(link);
         await _sendRouteAdv(link);
+        await _sendPresence(link);
       }
     }
+  }
+
+  /// v4.2.0 PRESENCE GOSSIP — announce me + my live links as ACTIVE.
+  /// Receivers write fresh heartbeats for those FLAREX numbers, so
+  /// active/inactive status propagates multi-hop across the chain.
+  Future<void> _sendPresence(_Link link) async {
+    final ids = <String>[_myId];
+    final now = DateTime.now();
+    peers.forEach((id, p) {
+      if (id != _myId &&
+          _links.containsKey(id) &&
+          now.difference(p.lastSeen).inSeconds < 60) {
+        ids.add(id);
+      }
+    });
+    link.send({'t': 'presence', 'from': _myId, 'ids': ids});
   }
 
   Future<void> _sendManifest(_Link link) async {
@@ -574,12 +698,20 @@ class RzMesh {
   final List<String> _pendingChunkRequests = [];
 
   Future<void> _drainChunkRequests() async {
-    final link = _bestLink();
-    if (link == null) return;
+    // v4.2.0 SPEED: spread requests across EVERY live link in parallel
+    // (up to 3) instead of funneling all of them through one best link —
+    // several peers serving different chunks simultaneously multiplies
+    // real throughput.
+    final links = _links.values
+        .where((l) => l.handshook && l.up)
+        .take(3)
+        .toList(growable: false);
+    if (links.isEmpty) return;
     final reqs = List<String>.from(_pendingChunkRequests);
     _pendingChunkRequests.clear();
-    for (final hash in reqs) {
-      link.send({'t': 'chunk-req', 'from': _myId, 'hash': hash});
+    for (var i = 0; i < reqs.length; i++) {
+      links[i % links.length]
+          .send({'t': 'chunk-req', 'from': _myId, 'hash': reqs[i]});
     }
   }
 
@@ -587,6 +719,7 @@ class RzMesh {
     try {
       final hash = '${j['hash'] ?? ''}';
       final bytes = base64Decode('${j['b64'] ?? ''}');
+      _noteBytesIn(bytes.lengthInBytes);
       _storeChunkLocal(hash, bytes);
       RzRouter.I.delivered++;
       _events.add(MeshEvent(MeshEventType.chunkArrived,
@@ -746,13 +879,6 @@ class RzMesh {
     }
   }
 
-  _Link? _bestLink() {
-    for (final l in _links.values) {
-      if (l.handshook && l.up) return l;
-    }
-    return null;
-  }
-
   /// One-hop broadcast to every linked peer (live frames, room audio).
   void broadcastEnvelope(Map<String, dynamic> env) {
     final id = '${env['id'] ?? _newEnvId()}';
@@ -876,7 +1002,13 @@ class SocketSide {
   void Function()? onClose;
 
   SocketSide(this.sock, {required this.remote})
-      : remoteIp = sock.remoteAddress.address;
+      : remoteIp = sock.remoteAddress.address {
+    // v4.2.0 SPEED: no Nagle — small envelopes (chat, presence, pings)
+    // leave the device immediately instead of waiting to coalesce.
+    try {
+      sock.setOption(SocketOption.tcpNoDelay, true);
+    } catch (_) {}
+  }
 
   final String remoteIp;
 
@@ -911,7 +1043,9 @@ class SocketSide {
   bool send(Map<String, dynamic> env) {
     if (closed) return false;
     try {
-      sock.writeln(jsonEncode(env));
+      final line = jsonEncode(env);
+      sock.writeln(line);
+      RzMesh.I.bytesOut += line.length;
       return true;
     } catch (_) {
       closed = true;
