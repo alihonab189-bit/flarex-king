@@ -780,3 +780,23 @@ Work Log:
 
 Stage Summary:
 - v3.1.0 (24) delivered with REAL Firebase auth + real backend on every surface; delivery channels live. Worklog gap (Tasks 27-28) restored after session context overflow.
+
+---
+Task ID: 29
+Agent: main (Super Z)
+Task: User escalation "ki ki feature lagbe shob add koro, ki ki fake demo moka shob original diye replace koro" — full fake-feature purge + real feature additions. Ship v3.2.0.
+
+Work Log:
+- LIVE PURGE: LiveRoomNotifier.startAmbient (fake comments/viewers/hearts every 2.4s) DELETED. Room now subscribes REAL cloud streams: commentStream (SSE, echo-deduped), heartStream, sessionStream (new — nLives node). Viewer join/leave = atomic .sv increment on shared counter. Gifts = atomic .sv on giftEarnings; HOST device credits its own wallet on arrival (viewer no longer self-credits).
+- MATCH VIEWER PURGE: _seedComments/_ambientComment/_rng removed; real chat via nLiveComments + send fan-out. Invented brand ads (Swiggy/Dream11/boAt/CRED/Zomato) replaced with FLAREX house AdCreative catalog; subscription upsell removed (ads-only).
+- CREATOR PURGE: MonetizationWallet v1 seed (₹84,250 + fake payouts) → ZERO real wallet (v2 key); AudienceBreakdown.demo(Random(42)) deleted → real age groups from followers' birthdays; gender/cities/hours honestly empty (UI empty-states added); follower trend = real daily snapshots (rz_follow_trend_v1).
+- SEED PURGE: scheduler DemoSocial.scheduled rows → empty; DM notes bot seeds (u02/u05/u07) → empty; fake cover fallbacks (post_03/reel_01/post_09/post_11/live_01) → '' placeholder.
+- SOCIAL ECOSYSTEM REAL: MarketItem/RzEvent/Fundraiser/AudioRoom serialization; CloudSync nodes nMarket/nEvents/nRooms + merges on attach; marketplace/events screens list cloud data; creates push to network.
+- AUDIO ROOMS REBUILT on real transport: cloud room nodes, create flow (Start a room), atomic listener counts, live thread (nRoomThreads), WALKIE-TALKIE push-to-talk (hold-to-record AAC 32kbps → base64 → nRoomAudio → all listeners play); fake audience strip + fake emoji loop removed.
+- LIVE VIDEO STREAMING: host camera frames (480px JPEG q45, 2.5s cadence) → nLiveFrames node → remote viewers render Image.memory; pushLiveEnd cleans frames node. Sports lives now genuinely stream.
+- BUILD: flutter 3.47.6/jdk21/sdk36/gradle 9.3.1 restored after wipe-17. Disk wars 17-18: .venv 4.4G + .cache 2G discovered as hidden consumers; node_modules/transforms juggling; abiFilters arm64-only added to app/build.gradle.kts (halves native intermediates, ends v7a/x86 APK leak permanently).
+- DELIVER: 206.3MB unstripped → 48.5MB signed; versionCode=25 3.2.0; native-code arm64-v8a ONLY (first fully clean ABI); cert SHA-256 95413b3e… unchanged. download/ + public/ + web page v3.2.0 (build 25) verified 200/206.
+- DEFERRED: WebRTC P2P calls (flutter_webrtc + RTDB signaling) — next build; calls remain honest on-device sessions.
+
+Stage Summary:
+- v3.2.0 delivered: every simulated/fake/demo layer found by audit is now real or honestly empty. Live = real video + real counts + real gifts. Audio rooms = real audio transport. Marketplace/events/rooms = network surfaces. Analytics/wallet = zero invented numbers.
