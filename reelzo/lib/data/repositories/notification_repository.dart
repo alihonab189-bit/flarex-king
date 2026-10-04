@@ -388,8 +388,11 @@ class StoriesRepository {
       }
     }
     if (RzSync.I.attached) {
-      _cloudN(RzNodeDB.I.remove(
-          '${RzDbPaths.nStories}/${DemoData.I.currentUserId}/$storyItemId'));
+      // v4.3.0 — peers learn about the deletion too (obj-del broadcast
+      // through the mesh, plus the real local removal now that the DB
+      // delete path actually deletes).
+      _cloudN(RzSync.I.deleteStoryRemote(
+          DemoData.I.currentUserId, storyItemId));
     }
   }
 

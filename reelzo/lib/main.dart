@@ -28,9 +28,11 @@ Future<void> main() async {
   await preloadStringSets();
 
   // Flush state to disk the moment the app leaves the foreground.
+  // v4.3.0 — force=true: a backgrounded app MUST hit disk even if the
+  // 2s signature loop has not fired yet (swipe-away safety).
   AppLifecycleListener(
-    onHide: () => RzStore.I.save(),
-    onPause: () => RzStore.I.save(),
+    onHide: () => RzStore.I.save(force: true),
+    onPause: () => RzStore.I.save(force: true),
   );
 
   // v4.0.0 STARTUP CONTRACT — UI FIRST, ALWAYS.

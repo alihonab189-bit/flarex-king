@@ -59,6 +59,12 @@ class RzMesh {
   final List<String> _seenOrder = [];
   final _rng = Random.secure();
 
+  // v4.3.0 CONNECT BACKOFF — the old code dialed every unlinked peer on
+  // EVERY 3s beacon (4s timeout each), so one unreachable peer meant a
+  // permanent dial storm. A peer is now dialed at most every 12s.
+  final Map<String, DateTime> _lastDial = {};
+  static const _dialCooldown = Duration(seconds: 12);
+
   // v4.2.0 FLAREX STORAGE GRID — every device contributes its 3GB vault to
   // one huge distributed pool (3B users = 9B GB). Beacons announce each
   // device's used/quota; this map aggregates them live.
@@ -327,9 +333,15 @@ class RzMesh {
       _events.add(MeshEvent(MeshEventType.peerDiscovered, {'peer': p}));
       unawaited(RzNodeDB.I.put('${RzDbPaths.nMeshPeers}/$id', p.toJson()));
     }
-    if (!_links.containsKey(id)) {
+    if (!_links.containsKey(id) && _mayDial(id)) {
       unawaited(_connectPeer(p));
     }
+  }
+
+  bool _mayDial(String id) {
+    final last = _lastDial[id];
+    return last == null ||
+        DateTime.now().difference(last) >= _dialCooldown;
   }
 
   void _expirePeers() {
@@ -372,20 +384,37 @@ class RzMesh {
 
   Future<void> _connectPeer(MeshPeer p) async {
     if (_links.containsKey(p.nodeId)) return;
+    if (!_mayDial(p.nodeId)) return; // v4.3.0 — no dial storms
+    _lastDial[p.nodeId] = DateTime.now();
     try {
       final sock = await Socket.connect(p.ip, p.tcpPort,
           timeout: const Duration(seconds: 4));
       _adopt(SocketSide(sock, remote: false), peerId: p.nodeId);
     } catch (_) {
-      // Unreachable — will retry on next beacon.
+      // Unreachable — retried by the agent's backoff / next beacon window.
     }
+  }
+
+  /// v4.3.0 — when a NEW link to the same peer completes its handshake
+  /// (both devices dialed each other), quietly retire the OLD socket so
+  /// exactly one live link per peer remains. The old link's close callback
+  /// is detached first so it cannot unregister the winner.
+  void _retireOldLink(String id, _Link winner) {
+    final old = _links[id];
+    if (old == null || identical(old, winner)) return;
+    old.side.onClose = null;
+    old.side.close();
   }
 
   void _adopt(SocketSide side, {String? peerId}) {
     final link = _Link(this, side, announcedId: peerId);
     side.onLine = (Map<String, dynamic> j) => _onEnvelope(link, j);
     side.onClose = () {
-      if (link.peerId != null) {
+      // v4.3.0 IDENTITY GUARD — when two devices dial each other at once,
+      // the loser socket is closed on purpose. Its close callback must NOT
+      // remove the WINNING link from _links (the old code did exactly
+      // that: the live link silently vanished from routing).
+      if (link.peerId != null && identical(_links[link.peerId], link)) {
         _links.remove(link.peerId);
         RzRouter.I.reportLink(link.peerId!, up: false);
         _events.add(MeshEvent(MeshEventType.peerLost, {'id': link.peerId}));
@@ -430,6 +459,7 @@ class RzMesh {
         if ('${prof['name']}' == 'Manual peer' && p.name == 'Manual peer') {
           p.name = 'FLAREX peer';
         }
+        _retireOldLink(id, link);
         _links[id] = link;
         RzRouter.I.reportLink(id, up: true);
         _linkKeys[id] ??= _randKey();
@@ -452,6 +482,7 @@ class RzMesh {
         if (RzId.valid(id) && id != _myId) {
           link.peerId = id;
           link.handshook = true;
+          _retireOldLink(id, link);
           _links[id] = link;
           RzRouter.I.reportLink(id, up: true);
           if (j['lk'] != null) _linkKeys[id] = '${j['lk']}';
@@ -510,6 +541,19 @@ class RzMesh {
 
       case 'obj':
         _writeRemoteObject(j['path'] as String?, j['data']);
+        break;
+
+      case 'obj-del':
+        // v4.3.0 — a peer deleted content (post/story/listing/room/…).
+        final dpath = j['path'] as String?;
+        if (dpath != null &&
+            (dpath.startsWith('posts/') ||
+                dpath.startsWith('stories/') ||
+                dpath.startsWith('market/') ||
+                dpath.startsWith('events/') ||
+                dpath.startsWith('rooms/'))) {
+          unawaited(RzNodeDB.I.remove(dpath));
+        }
         break;
 
       case 'chunk-req':
@@ -588,35 +632,79 @@ class RzMesh {
   Future<void> _sendManifest(_Link link) async {
     final posts = RzNodeDB.I.peek(RzDbPaths.nPosts);
     final have = <String, int>{};
+    final stats = <String, List<int>>{};
     if (posts is Map) {
-      posts.forEach((id, v) {
-        if (v is Map) {
-          have['$id'] = (v['createdAt'] as num?)?.toInt() ?? 0;
-        }
-      });
+      // v4.3.0 SCALE: keep the manifest bounded — newest 300 posts only.
+      final entries = posts.entries
+          .where((e) => e.value is Map)
+          .toList()
+        ..sort((a, b) => (((b.value as Map)['createdAt'] as num?) ?? 0)
+            .compareTo(((a.value as Map)['createdAt'] as num?) ?? 0));
+      for (final e in entries.take(300)) {
+        final v = e.value as Map;
+        final created = (v['createdAt'] as num?)?.toInt() ?? 0;
+        have['${e.key}'] = created;
+        // Stat signature so peers whose copy drifted (new likes/comments)
+        // can re-pull the object — counts converge across the mesh.
+        stats['${e.key}'] = [
+          (v['likeCount'] as num?)?.toInt() ?? 0,
+          (v['commentCount'] as num?)?.toInt() ?? 0,
+        ];
+      }
     }
     final users = RzNodeDB.I.peek(RzDbPaths.nUsers);
     final usersHave = <String, int>{};
     if (users is Map) {
-      users.forEach((id, v) {
-        if (v is Map) {
-          usersHave['$id'] = (v['_gossipTs'] as num?)?.toInt() ?? 0;
-        }
-      });
+      final ue = users.entries.where((e) => e.value is Map).toList()
+        ..sort((a, b) => (((b.value as Map)['_gossipTs'] as num?) ?? 0)
+            .compareTo(((a.value as Map)['_gossipTs'] as num?) ?? 0));
+      for (final e in ue.take(300)) {
+        usersHave['${e.key}'] =
+            ((e.value as Map)['_gossipTs'] as num?)?.toInt() ?? 0;
+      }
     }
     final manifests = RzNodeDB.I.peek(RzDbPaths.nVaultManifests);
     final media = <String>[];
     if (manifests is Map) {
-      manifests.forEach((id, v) {
-        if (v is Map) media.add('$id');
+      final me = manifests.keys.toList()..sort((a, b) => b.compareTo(a));
+      for (final id in me.take(300)) {
+        media.add('$id');
+      }
+    }
+    // v4.3.0 GOSSIP v3 — stories, marketplace, events, rooms and comments
+    // now travel the mesh too. The old manifest carried only posts/users/
+    // media, so a story (or listing or room) shared on device A was NEVER
+    // visible on device B — the reported "story upload hoy dekha jay na".
+    String stamp(Map? m) => m == null
+        ? ''
+        : ((m['ts'] as num?)?.toInt() ?? 0).toString();
+    final storiesRaw = RzNodeDB.I.peek(RzDbPaths.nStories);
+    final stories = <String, String>{};
+    if (storiesRaw is Map) {
+      storiesRaw.forEach((owner, items) {
+        if (items is! Map) return;
+        items.forEach((sid, s) {
+          if (s is Map) stories['$owner/$sid'] = stamp(s as Map);
+        });
       });
     }
+    final listIds = (String root, int cap) {
+      final v = RzNodeDB.I.peek(root);
+      if (v is! Map) return <String>[];
+      final keys = v.keys.map((e) => '$e').toList()..sort((a, b) => b.compareTo(a));
+      return keys.take(cap).toList();
+    };
     link.send({
       't': 'manifest',
       'from': _myId,
       'posts': have,
+      'stats': stats,
       'users': usersHave,
-      'media': media.take(400).toList(),
+      'media': media,
+      'stories': stories,
+      'market': listIds(RzDbPaths.nMarket, 120),
+      'events': listIds(RzDbPaths.nEvents, 120),
+      'rooms': listIds(RzDbPaths.nRooms, 80),
     });
   }
 
@@ -628,12 +716,40 @@ class RzMesh {
       final cur = mine is Map ? mine['$id'] : null;
       if (cur == null) want.add('posts/$id');
     });
+    // v4.3.0 STAT CONVERGENCE — a post I hold whose like/comment counts
+    // drifted from the peer's signature is re-pulled, so engagement numbers
+    // travel the network instead of freezing at the values seen at first
+    // discovery (the old behaviour: counts never moved on remote devices).
+    final theirStats = (j['stats'] as Map?) ?? {};
+    theirStats.forEach((id, sig) {
+      if (sig is! List || sig.length < 2) return;
+      final cur = mine is Map ? mine['$id'] : null;
+      if (cur is! Map) return;
+      final lk = (cur['likeCount'] as num?)?.toInt() ?? 0;
+      final cm = (cur['commentCount'] as num?)?.toInt() ?? 0;
+      if (lk != (sig[0] as num).toInt() || cm != (sig[1] as num).toInt()) {
+        final path = 'posts/$id';
+        if (!want.contains(path)) want.add(path);
+      }
+    });
     final theirUsers = (j['users'] as Map?) ?? {};
     final myUsers = RzNodeDB.I.peek(RzDbPaths.nUsers);
     theirUsers.forEach((id, ts) {
       final cur = myUsers is Map ? myUsers['$id'] : null;
       if (cur == null && RzId.valid('$id')) want.add('users/$id');
     });
+    // v4.3.0 — a post we are pulling whose comment thread we do not hold
+    // yet also pulls the discussion (one want per post, capped).
+    var commentWants = 0;
+    final myComments = RzNodeDB.I.peek(RzDbPaths.nComments);
+    for (final w in List<String>.from(want)) {
+      if (!w.startsWith('posts/') || commentWants >= 25) continue;
+      final pid = w.substring(6);
+      if (myComments is! Map || !myComments.containsKey(pid)) {
+        want.add('comments/$pid');
+        commentWants++;
+      }
+    }
     // Media manifests — check which we don't hold, request their chunks.
     final theirMedia = (j['media'] as List?) ?? [];
     final myMedia = RzNodeDB.I.peek(RzDbPaths.nVaultManifests);
@@ -643,8 +759,35 @@ class RzMesh {
         missingMedia.add('$id');
       }
     }
+    // v4.3.0 GOSSIP v3 — stories / market / events / rooms.
+    final myStories = RzNodeDB.I.peek(RzDbPaths.nStories);
+    ((j['stories'] as Map?) ?? {}).forEach((key, ts) {
+      final parts = '$key'.split('/');
+      if (parts.length != 2) return;
+      final owner = parts[0];
+      final sid = parts[1];
+      final haveItems =
+          myStories is Map ? myStories[owner] : null;
+      if (haveItems is! Map || !haveItems.containsKey(sid)) {
+        want.add('stories/$key');
+      }
+    });
+    void wantMissing(String root, List? their) {
+      if (their == null) return;
+      final mineList = RzNodeDB.I.peek(root);
+      for (final id in their) {
+        if (mineList is! Map || !mineList.containsKey('$id')) {
+          want.add('${root.split('/').last}/$id');
+        }
+      }
+    }
+
+    wantMissing(RzDbPaths.nMarket, j['market'] as List?);
+    wantMissing(RzDbPaths.nEvents, j['events'] as List?);
+    wantMissing(RzDbPaths.nRooms, j['rooms'] as List?);
+
     if (want.isNotEmpty) {
-      link.send({'t': 'want', 'from': _myId, 'paths': want.take(200)});
+      link.send({'t': 'want', 'from': _myId, 'paths': want.take(220)});
     }
     if (missingMedia.isNotEmpty) {
       link.send({
@@ -672,6 +815,41 @@ class RzMesh {
           pub['_gossipTs'] = DateTime.now().millisecondsSinceEpoch;
           link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': pub});
         }
+      } else if (p.startsWith('stories/')) {
+        // v4.3.0 — stories are now mesh objects (24h life, full fidelity:
+        // kind/text/color/stickers/framing travel inside the node).
+        final rest = p.substring('stories/'.length); // owner/sid
+        final v = RzNodeDB.I.peek('${RzDbPaths.nStories}/$rest');
+        if (v is Map) {
+          link.send({
+            't': 'obj',
+            'from': _myId,
+            'path': '${RzDbPaths.nStories}/$rest',
+            'data': v,
+          });
+        }
+      } else if (p.startsWith('market/')) {
+        final v = RzNodeDB.I.peek('${RzDbPaths.nMarket}/${p.substring(7)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
+      } else if (p.startsWith('events/')) {
+        final v = RzNodeDB.I.peek('${RzDbPaths.nEvents}/${p.substring(7)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
+      } else if (p.startsWith('rooms/')) {
+        final v = RzNodeDB.I.peek('${RzDbPaths.nRooms}/${p.substring(6)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
+      } else if (p.startsWith('comments/')) {
+        // v4.3.0 — comment threads ride the mesh so a post's discussion is
+        // complete on every device that holds the post.
+        final v = RzNodeDB.I.peek('${RzDbPaths.nComments}/${p.substring(9)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
       } else if (p.startsWith('manifest/')) {
         final id = p.substring('manifest/'.length);
         final v = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$id');
@@ -696,6 +874,18 @@ class RzMesh {
         path.startsWith('events/') ||
         path.startsWith('rooms/')) {
       unawaited(RzNodeDB.I.put(path, data));
+    } else if (path.startsWith('comments/')) {
+      // v4.3.0 — comment threads MERGE per comment (a peer's thread copy
+      // must never erase locally-written comments).
+      final postId = path.substring('comments/'.length);
+      if (data is Map) {
+        data.forEach((cid, c) {
+          if (c is Map) {
+            unawaited(RzNodeDB.I.put(
+                '${RzDbPaths.nComments}/$postId/$cid', c));
+          }
+        });
+      }
     } else if (path.startsWith('${RzDbPaths.nVaultManifests}/')) {
       // Remote media manifest — queue chunk fetches from this peer.
       unawaited(RzNodeDB.I.put(path, data));

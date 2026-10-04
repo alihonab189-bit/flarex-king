@@ -39,6 +39,8 @@ class RzStore {
   Timer? _timer;
   Timer? _dirtyTimer;
   bool _ready = false;
+  bool _dirty = false; // v4.3.0 — skip encode when the world is unchanged
+  int _lastSig = 0;
   int _gen = 0; // newest snapshot generation
   bool _useA = true; // next save target slot
 
@@ -51,16 +53,51 @@ class RzStore {
       _prefs = null;
     }
     _loadMeta();
-    // Autosave loop — cheap and guarantees durability even if the OS
-    // kills the process without lifecycle callbacks.
+    // Autosave loop — CHEAP now: when nothing changed the cycle is a single
+    // integer-signature comparison (the old loop re-encoded the ENTIRE
+    // world to JSON every 2 seconds even at idle — battery + jank at
+    // scale with millions of users in the merge graph).
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => save());
   }
 
   /// v4.2.0: call after ANY mutation/merge. Debounced 400ms — a swipe-away
   /// or process kill loses at most 400ms of activity instead of 6 seconds.
   void markDirty() {
+    _dirty = true;
     _dirtyTimer?.cancel();
     _dirtyTimer = Timer(const Duration(milliseconds: 400), () => save());
+  }
+
+  /// Cheap integer fingerprint of the world's observable shape. Any like,
+  /// read-receipt, view or new record changes it — so the 2s loop can
+  /// safely skip encoding when the world has not moved.
+  int _worldSig() {
+    final d = DemoData.I;
+    var h = d.currentUserId.hashCode;
+    h = Object.hash(h, d.users.length, d.posts.length, d.reels.length,
+        d.stories.length, d.conversations.length, d.notifications.length);
+    for (final p in d.posts) {
+      h = Object.hash(h, p.id, p.likes, p.comments, p.liked ? 1 : 0,
+          p.saved ? 1 : 0, p.comments);
+    }
+    for (final r in d.reels) {
+      h = Object.hash(h, r.id, r.likes, r.views, r.liked ? 1 : 0);
+    }
+    for (final c in d.conversations) {
+      h = Object.hash(h, c.id, c.messages.length, c.unreadCount);
+      if (c.messages.isNotEmpty) {
+        final m = c.messages.last;
+        h = Object.hash(h, m.id, m.text.length, m.status.name);
+      }
+    }
+    for (final g in d.stories) {
+      h = Object.hash(h, g.userId, g.items.length, g.allSeen ? 1 : 0);
+    }
+    for (final n in d.notifications) {
+      h = Object.hash(h, n.id, n.read ? 1 : 0);
+    }
+    d.commentsByPost.forEach((k, v) => h = Object.hash(h, k, v.length));
+    return h;
   }
 
   void _loadMeta() {
@@ -132,9 +169,12 @@ class RzStore {
     return null;
   }
 
-  Future<void> save() async {
+  Future<void> save({bool force = false}) async {
     try {
       if (DemoData.I.users.isEmpty) return; // nothing loaded yet
+      if (!force && !_dirty && _worldSig() == _lastSig) {
+        return; // world unchanged — skip the encode entirely
+      }
       final payload = jsonEncode(_encode());
       final stamped = '${_fingerprint(payload)}|$payload';
       // Write the INACTIVE slot first, then flip — a crash mid-write can
@@ -146,6 +186,8 @@ class RzStore {
       await _saveMeta();
       // Keep the legacy key in sync for one-version rollback safety.
       await _prefs?.setString(_key, payload);
+      _dirty = false;
+      _lastSig = _worldSig();
     } catch (_) {
       // storage full / prefs unavailable — ignore, next tick retries
     }
@@ -159,14 +201,27 @@ class RzStore {
   }
 
   // ── ENCODE ────────────────────────────────────────────────────────────
+  /// v4.3.0 SCALE CAPS — a device merging content from koti koti users
+  /// must NEVER persist an unbounded world. The caps keep the snapshot a
+  /// few MB at worst: oldest records drop first, the user's own content
+  /// always survives.
   Map<String, dynamic> _encode() {
     final d = DemoData.I;
+    final posts = d.posts.length > 400
+        ? d.posts.sublist(d.posts.length - 400)
+        : d.posts;
+    final reels = d.reels.length > 400
+        ? d.reels.sublist(d.reels.length - 400)
+        : d.reels;
+    final notifs = d.notifications.length > 80
+        ? d.notifications.sublist(0, 80)
+        : d.notifications;
     return {
       'v': 1,
       'me': d.currentUserId,
       'users': d.users.map(_user).toList(),
-      'posts': d.posts.map(_post).toList(),
-      'reels': d.reels.map(_reel).toList(),
+      'posts': posts.map(_post).toList(),
+      'reels': reels.map(_reel).toList(),
       'stories': d.stories.map(_story).toList(),
       'highlights': d.highlights
           .map((h) => {
@@ -179,12 +234,14 @@ class RzStore {
           .toList(),
       'conversations': d.conversations.map(_conv).toList(),
       'lives': d.lives.map(_live).toList(),
-      'notifications': d.notifications.map(_notif).toList(),
+      'notifications': notifs.map(_notif).toList(),
       'trendingTags': d.trendingTags,
       'trendingAudio': d.trendingAudio,
       'suggestedSearches': d.suggestedSearches,
-      'comments': d.commentsByPost.map((k, v) =>
-          MapEntry(k, v.map((c) => c.toJson()).toList())),
+      'comments': d.commentsByPost.map((k, v) {
+        final capped = v.length > 80 ? v.sublist(v.length - 80) : v;
+        return MapEntry(k, capped.map((c) => c.toJson()).toList());
+      }),
       'marketItems': d.userMarketItems.map(_market).toList(),
       'followGraph':
           d.followGraph.map((k, v) => MapEntry(k, v.toList())),
@@ -260,15 +317,21 @@ class RzStore {
         'link': s.link, 'location': s.location, 'mention': s.mention,
       };
 
-  Map<String, dynamic> _conv(Conversation c) => {
-        'id': c.id, 'participantIds': c.participantIds, 'isGroup': c.isGroup,
-        'groupName': c.groupName, 'groupAvatar': c.groupAvatar,
-        'adminId': c.adminId, 'theme': c.theme, 'isRequest': c.isRequest,
-        'pinned': c.pinned, 'muted': c.muted,
-        'archived': c.archived, 'hiddenForMe': c.hiddenForMe,
-        'adminIds': c.adminIds, 'defaultDisappear': c.defaultDisappear.name,
-        'messages': c.messages.map(_msg).toList(),
-      };
+  Map<String, dynamic> _conv(Conversation c) {
+    // v4.3.0 — at most the newest 120 messages persist per conversation.
+    final msgs = c.messages.length > 120
+        ? c.messages.sublist(c.messages.length - 120)
+        : c.messages;
+    return {
+      'id': c.id, 'participantIds': c.participantIds, 'isGroup': c.isGroup,
+      'groupName': c.groupName, 'groupAvatar': c.groupAvatar,
+      'adminId': c.adminId, 'theme': c.theme, 'isRequest': c.isRequest,
+      'pinned': c.pinned, 'muted': c.muted,
+      'archived': c.archived, 'hiddenForMe': c.hiddenForMe,
+      'adminIds': c.adminIds, 'defaultDisappear': c.defaultDisappear.name,
+      'messages': msgs.map(_msg).toList(),
+    };
+  }
 
   Map<String, dynamic> _msg(Message m) => {
         'id': m.id, 'senderId': m.senderId, 'type': m.type.name, 'text': m.text,

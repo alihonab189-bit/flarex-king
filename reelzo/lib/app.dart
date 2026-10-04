@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/router/app_router.dart';
 import 'core/theme/reelzo_theme.dart';
+import 'features/chat/incoming_call_screen.dart';
 import 'providers/realtime_providers.dart';
 import 'providers/settings_providers.dart';
 
@@ -36,9 +37,17 @@ class ReelzoApp extends ConsumerWidget {
         final scaler = settings.boldText
             ? const TextScaler.linear(1.15)
             : mq.textScaler;
+        // v4.3.0 REAL CALLS — a global incoming-call surface. When a peer
+        // dials this device's 16-digit number the panel covers the app
+        // with Accept / Decline, exactly like a phone.
         return MediaQuery(
           data: mq.copyWith(textScaler: scaler),
-          child: child ?? const SizedBox.shrink(),
+          child: Stack(
+            children: [
+              child ?? const SizedBox.shrink(),
+              const IncomingCallOverlay(),
+            ],
+          ),
         );
       },
     );

@@ -15,6 +15,7 @@ import '../demo/demo_data.dart';
 import '../demo/demo_social.dart'
     show AudioRoom, Fundraiser, MarketItem, RzEvent;
 import 'rz_agent.dart';
+import 'rz_call.dart';
 import 'rz_chunk_vault.dart';
 import 'rz_mesh.dart';
 import 'rz_node_db.dart';
@@ -109,6 +110,8 @@ class RzSync {
     );
 
     RzStatus.I.startPresence(uid);
+    // v4.3.0 — bind the REAL call engine to my FLAREX number.
+    RzCallService.I.bind(uid);
     // v4.2.0 — wake the Smart AI Agent. Every device now runs its own
     // autonomous network intelligence (heal / deliver / prefetch / guard).
     RzAgent.I.start();
@@ -248,6 +251,25 @@ class RzSync {
     final ids = v.keys.toSet();
     d.posts.removeWhere((p) => _isNetPost(p.id) && !ids.contains(p.id));
     d.reels.removeWhere((r) => _isNetPost(r.id) && !ids.contains(r.id));
+    // v4.3.0 SCALE CAP — the merge graph can never grow the world beyond
+    // 500 net posts/reels in memory (oldest NET content drops; the user's
+    // own posts and local-only content always survive).
+    void capNet<T extends Object>(List<T> list, String Function(T) idOf,
+        String Function(T) authorOf) {
+      if (list.length <= 500) return;
+      final mine =
+          list.where((p) => !_isNetPost(idOf(p)) || authorOf(p) == _uid);
+      final net = list
+          .where((p) => _isNetPost(idOf(p)) && authorOf(p) != _uid)
+          .toList()
+        ..sort((a, b) => idOf(a).compareTo(idOf(b)));
+      final keep =
+          mine.followedBy(net.skip(net.length - (500 - mine.length)));
+      list..clear()..addAll(keep);
+    }
+
+    capNet<Post>(d.posts, (p) => p.id, (p) => p.userId);
+    capNet<Reel>(d.reels, (r) => r.id, (r) => r.userId);
   }
 
   bool _isNetPost(String id) =>
@@ -414,6 +436,10 @@ class RzSync {
       muted: (meta['mutedBy'] as Map?)?.containsKey(_uid) ?? false,
       archived: (meta['archivedBy'] as Map?)?.containsKey(_uid) ?? false,
     );
+    // v4.3.0 — keep the newest 150 messages in memory per conversation.
+    if (conv.messages.length > 150) {
+      conv.messages.removeRange(0, conv.messages.length - 150);
+    }
     final i = d.conversations.indexWhere((c) => c.id == chatId);
     if (i >= 0) {
       final old = d.conversations[i];
@@ -660,29 +686,33 @@ class RzSync {
 
   Future<void> pushPost(Post p, {bool isReel = false}) {
     final node = '${RzDbPaths.nPosts}/${p.id}';
-    return RzNodeDB.I.patch({
-      node: {
-        'id': p.id,
-        'author': p.userId,
-        'type': isReel ? 'reel' : 'post',
-        'caption': p.caption,
-        'hashtags': p.hashtags,
-        'mentions': p.mentions,
-        'location': p.location,
-        'music': p.music,
-        'media': p.media
-            .map((m) => {'type': m.type, 'src': m.src, 'aspect': m.aspect})
-            .toList(),
-        'likeCount': p.likes,
-        'commentCount': p.comments,
-        'shareCount': p.shares,
-        'saveCount': p.saves,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
-        'commentsDisabled': p.commentsDisabled,
-        'hideLikeCount': p.hideLikeCount,
-        'allowRemix': p.allowRemix,
-      },
-    });
+    final data = {
+      'id': p.id,
+      'author': p.userId,
+      'authorName': DemoData.I.userById(p.userId).name,
+      'type': isReel ? 'reel' : 'post',
+      'caption': p.caption,
+      'hashtags': p.hashtags,
+      'mentions': p.mentions,
+      'location': p.location,
+      'music': p.music,
+      'media': p.media
+          .map((m) => {'type': m.type, 'src': m.src, 'aspect': m.aspect})
+          .toList(),
+      'likeCount': p.likes,
+      'commentCount': p.comments,
+      'shareCount': p.shares,
+      'saveCount': p.saves,
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+      'commentsDisabled': p.commentsDisabled,
+      'hideLikeCount': p.hideLikeCount,
+      'allowRemix': p.allowRemix,
+    };
+    // v4.3.0 INSTANT MESH PUBLISH — the object rides every live link the
+    // moment it is created (gossip stays as the catch-up path for peers
+    // that were offline). No more 30s wait for new content to appear.
+    RzMesh.I.broadcastEnvelope({'t': 'obj', 'path': node, 'data': data});
+    return RzNodeDB.I.put(node, data);
   }
 
   Future<void> bumpPostsCount(String uid, int delta) async {
@@ -692,10 +722,15 @@ class RzSync {
         cur + delta.clamp(-1000000, 1000000) < 0 ? 0 : cur + delta);
   }
 
-  Future<void> deletePost(String postId) =>
-      RzNodeDB.I.remove('${RzDbPaths.nPosts}/$postId');
+  Future<void> deletePost(String postId) {
+    // v4.3.0 — the deletion itself is announced so peers drop it too
+    // (with the NodeDB delete fix this actually removes now).
+    RzMesh.I.broadcastEnvelope({'t': 'obj-del', 'path': '${RzDbPaths.nPosts}/$postId'});
+    return RzNodeDB.I.remove('${RzDbPaths.nPosts}/$postId');
+  }
 
-  /// REAL like: flip flag + rewrite count + notify the author over the mesh.
+  /// REAL like: flip flag + rewrite count + notify the author over the mesh
+  /// + broadcast the fresh post object so every peer's count converges.
   Future<void> pushLike({
     required String postId,
     required String authorUid,
@@ -707,6 +742,7 @@ class RzSync {
       '${RzDbPaths.nPostLikes}/$postId/$_uid': liked ? true : null,
       '${RzDbPaths.nPosts}/$postId/likeCount': newCount,
     }..removeWhere((k, v) => v == null));
+    _broadcastPostStats(postId);
     if (liked && authorUid != _uid) {
       await RzMesh.I.sendTo(authorUid, {
         't': 'notify',
@@ -717,6 +753,16 @@ class RzSync {
     }
   }
 
+  /// v4.3.0 — push the CURRENT local post node to every live peer. The
+  /// gossip stat signature catches up peers that were offline.
+  void _broadcastPostStats(String postId) {
+    final node = RzNodeDB.I.peek('${RzDbPaths.nPosts}/$postId');
+    if (node is Map) {
+      RzMesh.I.broadcastEnvelope(
+          {'t': 'obj', 'path': '${RzDbPaths.nPosts}/$postId', 'data': node});
+    }
+  }
+
   Future<void> pushComment({
     required String postId,
     required String authorUid,
@@ -724,17 +770,26 @@ class RzSync {
     required int newCount,
     required String myName,
   }) async {
+    final j = {
+      'uid': c.userId,
+      'text': c.text,
+      'image': c.image,
+      'parentId': c.parentId,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      'likes': c.likes,
+    };
     await RzNodeDB.I.patch({
-      '${RzDbPaths.nComments}/$postId/${c.id}': {
-        'uid': c.userId,
-        'text': c.text,
-        'image': c.image,
-        'parentId': c.parentId,
-        'ts': DateTime.now().millisecondsSinceEpoch,
-        'likes': c.likes,
-      },
+      '${RzDbPaths.nComments}/$postId/${c.id}': j,
       '${RzDbPaths.nPosts}/$postId/commentCount': newCount,
     });
+    // v4.3.0 — the comment itself AND the new count travel the mesh, so
+    // the discussion is complete and the counter moves on every device.
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj',
+      'path': '${RzDbPaths.nComments}/$postId/${c.id}',
+      'data': j,
+    });
+    _broadcastPostStats(postId);
     if (authorUid != _uid) {
       await RzMesh.I.sendTo(authorUid, {
         't': 'notify',
@@ -828,50 +883,78 @@ class RzSync {
     final kindText = full != null
         ? full.type == StoryType.text
         : (text != null && text.isNotEmpty);
-    return RzNodeDB.I.patch({
-      '${RzDbPaths.nStories}/$ownerId/$storyId': {
-        'kind': full != null
-            ? (full.type == StoryType.video
-                ? 'video'
-                : kindText
-                    ? 'text'
-                    : 'photo')
-            : (kindText ? 'text' : 'photo'),
-        'media': media,
-        'text': full?.text ?? text,
-        'color': full?.color.name ?? color,
-        'music': full?.music ?? music,
-        'audioPath': full?.audioPath,
-        'mediaScale': full?.mediaScale,
-        'mediaDx': full?.mediaDx,
-        'mediaDy': full?.mediaDy,
-        'stickers': full == null
-            ? null
-            : [
-                for (final s in full.stickers)
-                  {
-                    'type': s.type.name,
-                    'question': s.question,
-                    'options': s.options,
-                    'votes': s.votes,
-                    'sliderValue': s.sliderValue,
-                    'emoji': s.emoji,
-                    'countdownEnds': s.countdownEnds?.toIso8601String(),
-                    'link': s.link,
-                    'location': s.location,
-                    'mention': s.mention,
-                  }
-              ],
-        'ts': DateTime.now().millisecondsSinceEpoch,
-        'views': 0,
-      }
+    final node = {
+      'kind': full != null
+          ? (full.type == StoryType.video
+              ? 'video'
+              : kindText
+                  ? 'text'
+                  : 'photo')
+          : (kindText ? 'text' : 'photo'),
+      'media': media,
+      'text': full?.text ?? text,
+      'color': full?.color.name ?? color,
+      'music': full?.music ?? music,
+      'audioPath': full?.audioPath,
+      'mediaScale': full?.mediaScale,
+      'mediaDx': full?.mediaDx,
+      'mediaDy': full?.mediaDy,
+      'stickers': full == null
+          ? null
+          : [
+              for (final s in full.stickers)
+                {
+                  'type': s.type.name,
+                  'question': s.question,
+                  'options': s.options,
+                  'votes': s.votes,
+                  'sliderValue': s.sliderValue,
+                  'emoji': s.emoji,
+                  'countdownEnds': s.countdownEnds?.toIso8601String(),
+                  'link': s.link,
+                  'location': s.location,
+                  'mention': s.mention,
+                }
+            ],
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      'views': 0,
+    };
+    // v4.3.0 — stories FINALLY travel the mesh (the reported
+    // "story upload hoy dekha jay na" across devices ends here).
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj',
+      'path': '${RzDbPaths.nStories}/$ownerId/$storyId',
+      'data': node,
     });
+    return RzNodeDB.I.put('${RzDbPaths.nStories}/$ownerId/$storyId', node);
   }
 
-  Future<void> pushStorySeen(String ownerId, String storyId) =>
-      RzNodeDB.I.patch({
-        '${RzDbPaths.nStories}/$ownerId/$storyId/seenBy/$_uid': true,
+  /// v4.3.0 — remote removal of MY story: local DB delete + obj-del
+  /// broadcast so peers drop it from their trays immediately.
+  Future<void> deleteStoryRemote(String ownerId, String storyId) {
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj-del',
+      'path': '${RzDbPaths.nStories}/$ownerId/$storyId',
+    });
+    return RzNodeDB.I.remove('${RzDbPaths.nStories}/$ownerId/$storyId');
+  }
+
+  Future<void> pushStorySeen(String ownerId, String storyId) {
+    // v4.3.0 — the OWNER learns about the view through a routed envelope
+    // (the old code only wrote to the VIEWER's local database, so view
+    // counts never moved on the owner's device).
+    if (ownerId != _uid) {
+      RzMesh.I.sendTo(ownerId, {
+        't': 'story-seen',
+        'ownerId': ownerId,
+        'storyId': storyId,
+        'viewer': _uid,
       });
+    }
+    return RzNodeDB.I.patch({
+      '${RzDbPaths.nStories}/$ownerId/$storyId/seenBy/$_uid': true,
+    });
+  }
 
   // ── CHATS ─────────────────────────────────────────────────────────────
   String newChatId() =>
@@ -1038,17 +1121,30 @@ class RzSync {
 
   // ── SOCIAL ECOSYSTEM (market / events / rooms) ───────────────────────
 
-  Future<void> pushMarketItem(Map<String, dynamic> j) =>
-      RzNodeDB.I.put('${RzDbPaths.nMarket}/${j['id']}', j);
+  Future<void> pushMarketItem(Map<String, dynamic> j) {
+    // v4.3.0 — listings ride the mesh instantly.
+    RzMesh.I.broadcastEnvelope(
+        {'t': 'obj', 'path': '${RzDbPaths.nMarket}/${j['id']}', 'data': j});
+    return RzNodeDB.I.put('${RzDbPaths.nMarket}/${j['id']}', j);
+  }
 
-  Future<void> pushEvent(Map<String, dynamic> j) =>
-      RzNodeDB.I.put('${RzDbPaths.nEvents}/${j['id']}', j);
+  Future<void> pushEvent(Map<String, dynamic> j) {
+    RzMesh.I.broadcastEnvelope(
+        {'t': 'obj', 'path': '${RzDbPaths.nEvents}/${j['id']}', 'data': j});
+    return RzNodeDB.I.put('${RzDbPaths.nEvents}/${j['id']}', j);
+  }
 
-  Future<void> pushRoom(Map<String, dynamic> j) =>
-      RzNodeDB.I.put('${RzDbPaths.nRooms}/${j['id']}', j);
+  Future<void> pushRoom(Map<String, dynamic> j) {
+    RzMesh.I.broadcastEnvelope(
+        {'t': 'obj', 'path': '${RzDbPaths.nRooms}/${j['id']}', 'data': j});
+    return RzNodeDB.I.put('${RzDbPaths.nRooms}/${j['id']}', j);
+  }
 
-  Future<void> pushRoomEnd(String roomId) =>
-      RzNodeDB.I.remove('${RzDbPaths.nRooms}/$roomId');
+  Future<void> pushRoomEnd(String roomId) {
+    RzMesh.I
+        .broadcastEnvelope({'t': 'obj-del', 'path': '${RzDbPaths.nRooms}/$roomId'});
+    return RzNodeDB.I.remove('${RzDbPaths.nRooms}/$roomId');
+  }
 
   Future<void> pushRoomJoin(String roomId) => RzNodeDB.I.patch({
         '${RzDbPaths.nRooms}/$roomId/listeners': {'.sv': {'increment': 1}},
@@ -1155,6 +1251,27 @@ class RzSync {
                 'ts': env['ts'],
               });
           break;
+        case 'story-seen':
+          // v4.3.0 — the story OWNER records the remote viewer locally.
+          if ('${env['ownerId'] ?? ''}' == _uid) {
+            await RzNodeDB.I.patch({
+              '${RzDbPaths.nStories}/$_uid/${env['storyId']}/seenBy/${env['viewer']}':
+                  true,
+            });
+          }
+          break;
+        case 'sig':
+          // v4.3.0 REAL CALLS — call signalling now lands in the call
+          // service directly (the old path only wrote a DB record that
+          // nothing ever read, so calls never rang on the peer).
+          await RzCallService.I.onSignal(from, env);
+          break;
+        case 'call-audio':
+          await RzCallService.I.onCallAudio(env);
+          break;
+        case 'call-frame':
+          await RzCallService.I.onCallFrame(env);
+          break;
         case 'live-comment':
           await RzNodeDB.I.put(
               '${RzDbPaths.nLiveComments}/${env['liveId']}/lc_${env['ts']}',
@@ -1163,16 +1280,6 @@ class RzSync {
                 'name': env['name'],
                 'text': env['text'],
                 'ts': env['ts'],
-              });
-          break;
-        case 'sig':
-          await RzNodeDB.I.put(
-              'calls/${env['callId']}/signals/s_${DateTime.now().millisecondsSinceEpoch}',
-              {
-                'from': from,
-                'kind': env['kind'],
-                'payload': env['payload'],
-                'ts': DateTime.now().millisecondsSinceEpoch,
               });
           break;
       }
@@ -1194,10 +1301,13 @@ class RzSync {
     if (!members.contains(me)) members = [...members, me];
     if (!members.contains(from)) members = [...members, from];
     final now = DateTime.now().millisecondsSinceEpoch;
+    final kind = '${env['kind'] ?? 'text'}';
+    final lastPreview =
+        '${(env['text'] as String?)?.isNotEmpty == true ? (env['text'].length > 80 ? env['text'].substring(0, 80) : env['text']) : switch (kind) {'image' => '📷 Photo', 'video' => '🎬 Video', 'voice' => '🎙️ Voice message', 'share' => '↩️ Shared post', 'call' => '📞 Call', _ => 'New message'}}';
     await RzNodeDB.I.patch({
       '${RzDbPaths.nChats}/$chatId/msgs/$mid': {
         'from': from,
-        'kind': '${env['kind'] ?? 'text'}',
+        'kind': kind,
         'text': env['text'] ?? '',
         'media': env['media'],
         'voiceSecs': (env['voiceSecs'] as num?)?.toInt() ?? 0,
@@ -1207,8 +1317,7 @@ class RzSync {
       '${RzDbPaths.nChats}/$chatId/meta/members': {
         for (final m in members) m: true,
       },
-      '${RzDbPaths.nChats}/$chatId/meta/lastMsg':
-          '${(env['text'] as String?)?.isNotEmpty == true ? (env['text'].length > 80 ? env['text'].substring(0, 80) : env['text']) : 'New message'}',
+      '${RzDbPaths.nChats}/$chatId/meta/lastMsg': lastPreview,
       '${RzDbPaths.nChats}/$chatId/meta/lastTs':
           (env['ts'] as num?)?.toInt() ?? now,
       '${RzDbPaths.nUserChats}/$me/$chatId': {'lastTs': now},
@@ -1243,7 +1352,7 @@ class RzSync {
     if (me == null) return;
     final kind = '${env['kind'] ?? 'like'}';
     await RzNodeDB.I.put(
-        '${RzDbPaths.nNotifications}/$me/cn_${DateTime.now().millisecondsSinceEpoch}_${from.length >= 4 ? from.substring(0, 4) : from}',
+        '${RzDbPaths.nNotifications}/$me/cn_${DateTime.now().millisecondsSinceEpoch}_${from.length >= 4 ? from.substring(0, 4) : from}_${env['id'] ?? ''}',
         {
           'type': kind,
           'from': from,
@@ -1264,8 +1373,35 @@ class RzSync {
 
   // ───────────────────────────── HOUSEKEEPING ──
   void _expireStale() {
-    // Expire 24h stories + prune ancient live sessions (real hygiene).
-    final cutoff = DateTime.now().millisecondsSinceEpoch - 24 * 3600 * 1000;
+    // v4.3.0 SCALE — real hygiene for EVERY time-bounded tree. The old job
+    // only touched stories (and the NodeDB delete bug made it a no-op),
+    // so live frames / live comments / room threads / room audio / outbox
+    // rows grew forever and slowed every manifest + snapshot.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    void pruneOlder(String root, int maxAgeMs, {int? cap}) {
+      final v = RzNodeDB.I.peek(root);
+      if (v is! Map) return;
+      final cutoff = now - maxAgeMs;
+      v.forEach((key, raw) {
+        if (raw is! Map) return;
+        final ts = (raw['ts'] as num?)?.toInt() ??
+            (raw['createdAt'] as num?)?.toInt() ??
+            (raw['startedAt'] as num?)?.toInt() ??
+            0;
+        if (ts > 0 && ts < cutoff) {
+          unawaited(RzNodeDB.I.remove('$root/$key'));
+        }
+      });
+      if (cap != null && v.length > cap) {
+        final keys = v.keys.toList();
+        for (final k in keys.take(v.length - cap)) {
+          unawaited(RzNodeDB.I.remove('$root/$k'));
+        }
+      }
+    }
+
+    // Stories: 24 h life.
+    final cutoff = now - 24 * 3600 * 1000;
     final stories = RzNodeDB.I.peek(RzDbPaths.nStories);
     if (stories is Map) {
       stories.forEach((owner, raw) {
@@ -1274,6 +1410,32 @@ class RzSync {
           if (s is Map && ((s['ts'] as num?)?.toInt() ?? 0) < cutoff) {
             unawaited(RzNodeDB.I.remove(
                 '${RzDbPaths.nStories}/$owner/$sid'));
+          }
+        });
+      });
+    }
+    // Live machinery: frames 30 min, comments 6 h, sessions 6 h.
+    pruneOlder(RzDbPaths.nLiveFrames, 30 * 60 * 1000);
+    pruneOlder(RzDbPaths.nLiveComments, 6 * 3600 * 1000, cap: 300);
+    pruneOlder(RzDbPaths.nLives, 6 * 3600 * 1000);
+    // Rooms: threads 12 h, audio 6 h.
+    pruneOlder(RzDbPaths.nRoomThreads, 12 * 3600 * 1000, cap: 200);
+    pruneOlder(RzDbPaths.nRoomAudio, 6 * 3600 * 1000, cap: 200);
+    // Notifications: keep the freshest 80.
+    pruneOlder('${RzDbPaths.nNotifications}/$_uid', 30 * 24 * 3600 * 1000,
+        cap: 80);
+    // Outbox: give up on envelopes older than 7 days.
+    final outbox = RzNodeDB.I.peek(RzDbPaths.nMeshOutbox);
+    if (outbox is Map) {
+      outbox.forEach((dest, items) {
+        if (items is! Map) return;
+        (items as Map).forEach((id, env) {
+          if (env is Map) {
+            final q = (env['queuedAt'] as num?)?.toInt() ?? 0;
+            if (q > 0 && now - q > 7 * 24 * 3600 * 1000) {
+              unawaited(RzNodeDB.I
+                  .remove('${RzDbPaths.nMeshOutbox}/$dest/$id'));
+            }
           }
         });
       });

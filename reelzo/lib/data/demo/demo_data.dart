@@ -149,28 +149,44 @@ class DemoData {
     for (final u in users) {
       if (u.id == currentUserId) return u;
     }
-    return users.isNotEmpty
-        ? users.first
-        : RzUser(
-            id: currentUserId.isEmpty ? 'me_local' : currentUserId,
-            username: 'you',
-            name: 'FLAREX user',
-            avatar: '',
-          );
+    // v4.3.0 — NEVER render a different real user as "me". If the session
+    // identity is not (yet) in the merged user list, build a placeholder
+    // from the id itself (the old users.first fallback showed a STRANGER's
+    // profile as the user's own).
+    return _placeholder(
+        id: currentUserId.isEmpty ? 'me_local' : currentUserId,
+        username: 'you',
+        name: 'FLAREX user');
   }
 
   RzUser userById(String id) {
     for (final u in users) {
       if (u.id == id) return u;
     }
-    return users.isNotEmpty
-        ? users.first
-        : RzUser(
-            id: id.isEmpty ? 'unknown' : id,
-            username: 'user',
-            name: 'FLAREX user',
-            avatar: '',
-          );
+    // v4.3.0 — an unknown id (mesh peer before merge, notification actor,
+    // 16-digit number pasted from anywhere) renders as a NEUTRAL
+    // placeholder, never as another user's profile.
+    return _placeholder(
+        id: id.isEmpty ? 'unknown' : id,
+        username: 'user',
+        name: 'FLAREX user');
+  }
+
+  /// Stable per-id placeholder (cached so identical ids stay identical
+  /// objects across rebuilds — keeps Riverpod/Flutter equality happy).
+  final Map<String, RzUser> _placeholders = {};
+  RzUser _placeholder(
+      {required String id, required String username, required String name}) {
+    return _placeholders.putIfAbsent(
+        id,
+        () => RzUser(
+              id: id,
+              username: id == 'me_local' || id == 'unknown'
+                  ? username
+                  : 'user_${id.length > 4 ? id.substring(id.length - 4) : id}',
+              name: name,
+              avatar: '',
+            ));
   }
 
   /// Insert-or-update a single user (profile edits, cloud merges).

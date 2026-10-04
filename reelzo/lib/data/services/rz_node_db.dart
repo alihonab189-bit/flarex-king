@@ -191,14 +191,53 @@ class RzNodeDB {
     }
   }
 
+  /// v4.3.0 CRITICAL FIX: the old implementation copied every intermediate
+  /// map (Map.from) and removed the key from the COPY — the real tree in
+  /// _root was never touched, so EVERY delete (posts, stories, unlikes,
+  /// outbox cleanup, live-end, account removal, story expiry) was a silent
+  /// no-op in memory AND after journal replay. Deletes now walk the live
+  /// tree without copying.
   void _deleteAt(List<String> parts) {
     Map<String, dynamic> cur = _root;
     for (var i = 0; i < parts.length - 1; i++) {
       final nxt = cur[parts[i]];
       if (nxt is! Map) return;
-      cur = Map<String, dynamic>.from(nxt);
+      if (nxt is Map<String, dynamic>) {
+        cur = nxt;
+      } else {
+        final cast = Map<String, dynamic>.from(nxt);
+        cur[parts[i]] = cast; // write the casted map BACK into the tree
+        cur = cast;
+      }
     }
     cur.remove(parts.last);
+    _pruneEmpty(parts, parts.length - 2);
+  }
+
+  /// Remove now-empty ancestor maps (bottom-up) so deleted subtrees do not
+  /// leave empty shells behind. Defensive: any surprise shape just stops.
+  void _pruneEmpty(List<String> parts, int level) {
+    while (level >= 0) {
+      final ancestor = _peekAt(parts.sublist(0, level + 1));
+      if (ancestor == null || ancestor.isNotEmpty) return;
+      if (level == 0) {
+        _root.remove(parts[0]);
+        return;
+      }
+      final gp = _peekAt(parts.sublist(0, level));
+      if (gp == null) return;
+      gp.remove(parts[level]);
+      level--;
+    }
+  }
+
+  Map<String, dynamic>? _peekAt(List<String> parts) {
+    dynamic cur = _root;
+    for (final k in parts) {
+      if (cur is! Map || !cur.containsKey(k)) return null;
+      cur = cur[k];
+    }
+    return cur is Map<String, dynamic> ? cur : null;
   }
 
   // ── READ API ───────────────────────────────────────────────────────────
