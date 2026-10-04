@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:math' show cos, sin;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,8 +10,12 @@ import 'package:video_player/video_player.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../models/reel_ad_catalog.dart';
 import '../../models/sports_model.dart';
 import '../../data/demo/demo_data.dart';
+import '../../data/services/cloud_config.dart';
+import '../../data/services/cloud_db.dart';
+import '../../data/services/cloud_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/sports_providers.dart';
 import '../../providers/subscription_providers.dart';
@@ -42,22 +46,15 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
   int _adSecondsLeft = 0;
   Timer? _adTimer;
   Timer? _midrollTimer;
-  Timer? _ambientTimer;
   late final AnimationController _fx =
       AnimationController(vsync: this, duration: const Duration(seconds: 3))
         ..repeat();
-  final _rng = Random();
   final _commentCtl = TextEditingController();
   final _comments = <(String, String)>[]; // (userId, text)
+  final Set<String> _seenCids = {};
+  RtdbSubscription? _commentSub;
   int _watchTicks = 0;
   bool _gated = false;
-  static const _ads = [
-    'Ad · Swiggy Instamart — Groceries in 10 mins 🛒',
-    'Ad · Dream11 — Mega contest tonight 🏆',
-    'Ad · boAt — Sound that slaps 🎧',
-    'Ad · CRED — Pay bills, get rewards ✨',
-    'Ad · Zomato Gold — Free delivery forever 🍔',
-  ];
 
   SportsMatch _matchOf(List<SportsMatch> list) => list.firstWhere(
       (m) => m.id == widget.matchId,
@@ -75,51 +72,41 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
         // Subscription OFF for now: EVERY match plays free (ad-supported).
         _startBroadcast(false);
       }
-      _seedComments();
-      _ambientTimer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
-        if (mounted && !_showAd) _ambientComment();
-      });
+      _listenComments();
     });
   }
 
-  void _seedComments() {
-    const seeds = [
-      'what a delivery!! 🔥',
-      'that powerplay was brutal 😭',
-      'stream quality is insane on FLAREX KING',
-      'Dhoni Dhoni Dhoni 🦁🦁',
-      'watching from Kolkata 🇮🇳',
-      'this chase looks comfortable now',
-      'first time here, UI is clean ✨',
-      'Haaland is unreal this season ⚽',
-      'burn the ball, boys! 🔥🔥',
-      'better than my DTH feed honestly',
-      '6!! SIXXXX 💥💥',
-      'last over thriller incoming 😱',
-    ];
-    final users = DemoData.I.users;
-    for (var i = 0; i < 8; i++) {
-      _comments.add((
-        users[_rng.nextInt(users.length)].id,
-        seeds[_rng.nextInt(seeds.length)],
-      ));
-    }
-    if (mounted) setState(() {});
-  }
-
-  void _ambientComment() {
-    if (!mounted) return;
-    if (_rng.nextInt(10) < 4) return; // bursty chatter
-    const seeds = [
-      'unreal 🔥', 'who is winning??', 'HHHH 😂', 'clean hit!', 'no way!!',
-      'watching from Delhi 🇮🇳', 'that over was madness 😱', 'GOAL!! 🔊',
-      'stream is butter smooth', 'Pro plan worth it for this quality 💜',
-    ];
-    final users = DemoData.I.users;
-    setState(() {
-      _comments.insert(0,
-          (users[_rng.nextInt(users.length)].id, seeds[_rng.nextInt(seeds.length)]));
-      if (_comments.length > 80) _comments.removeLast();
+  /// REAL match chat — the same cloud comment node live sessions use.
+  /// Every viewer's messages arrive here; no simulated chatter.
+  void _listenComments() {
+    _commentSub?.cancel();
+    _commentSub = CloudDb.instance
+        .listen('${CloudConfig.nLiveComments}/${widget.matchId}',
+            onSnapshot: (v) {
+      if (v is! Map || !mounted) return;
+      final entries = <(int, String, String)>[];
+      v.forEach((key, raw) {
+        if (raw is! Map) return;
+        final k = '$key';
+        if (_seenCids.contains(k)) return;
+        _seenCids.add(k);
+        final j = Map<String, dynamic>.from(raw);
+        entries.add((
+          (j['ts'] as num?)?.toInt() ?? 0,
+          '${j['uid'] ?? ''}',
+          '${j['text'] ?? ''}'
+        ));
+      });
+      if (entries.isEmpty) return;
+      entries.sort((a, b) => a.$1.compareTo(b.$1));
+      setState(() {
+        for (final e in entries) {
+          _comments.insert(0, (e.$2, e.$3));
+        }
+        if (_comments.length > 80) {
+          _comments.removeRange(80, _comments.length);
+        }
+      });
     });
   }
 
@@ -195,7 +182,7 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
   void dispose() {
     _adTimer?.cancel();
     _midrollTimer?.cancel();
-    _ambientTimer?.cancel();
+    _commentSub?.cancel();
     _fx.dispose();
     _video?.dispose();
     _commentCtl.dispose();
@@ -212,6 +199,10 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
       _comments.insert(0, (DemoData.I.currentUserId, text));
       _commentCtl.clear();
     });
+    // REAL fan-out — every viewer of this stream sees it via the cloud node.
+    unawaited(CloudSync.I
+        .pushLiveComment(widget.matchId, text, DemoData.I.me.username)
+        .catchError((_) {}));
   }
 
   @override
@@ -531,7 +522,9 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
   }
 
   Widget _adOverlay() {
-    final ad = _ads[(_watchTicks ~/ 7) % _ads.length];
+    // REAL FLAREX house-ad catalog — the same creatives that run across
+    // reels/stories (no invented third-party brands).
+    final ad = ReelAdCatalog.spec(_watchTicks ~/ 7);
     return Container(
       color: const Color(0xE6121018),
       alignment: Alignment.center,
@@ -554,7 +547,7 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
           const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 30),
-            child: Text(ad,
+            child: Text('Ad · ${ad.brand} — ${ad.headline}',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     color: Colors.white,
@@ -596,15 +589,11 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
               ),
             ),
           const SizedBox(height: 14),
-          GestureDetector(
-            onTap: () => context.push('/subscription'),
-            child: const Text('Go Pro — no ads, all matches · ₹99/month',
-                style: TextStyle(
-                    color: RzColors.accent,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    decoration: TextDecoration.underline)),
-          ),
+          const Text('Ads keep every match free on FLAREX KING',
+              style: TextStyle(
+                  color: Colors.white54,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700)),
         ],
       ),
     );
