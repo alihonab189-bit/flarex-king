@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/demo/demo_data.dart';
-import '../data/demo/demo_social.dart';
 import '../models/app_notification.dart';
 import '../models/post_model.dart';
 import '../models/story_model.dart';
@@ -41,15 +40,9 @@ class SchedulerNotifier extends Notifier<List<ScheduledPost>> {
     // never mutated inside build itself). The Scheduled screen additionally
     // checks on open + every 30s while alive.
     _restoreThenCatchUp();
-    return _seedState();
-  }
-
-  // ── Persistence ───────────────────────────────────────────────────────
-
-  List<ScheduledPost> _seedState() {
-    // First install: the bundled demo schedule rows (publishAtMs == 0 →
-    // legacy display seeds; they are never auto-published).
-    return [...DemoSocial.scheduled];
+    // Honest start: an EMPTY schedule. No bundled demo rows — the list
+    // fills only with items the user actually schedules.
+    return [];
   }
 
   Future<void> _restoreThenCatchUp() async {
@@ -146,11 +139,11 @@ class SchedulerNotifier extends Notifier<List<ScheduledPost>> {
     switch (p.kind.toLowerCase()) {
       case 'reel':
         // Same path as 'Draft published 🎬' on the Scheduled screen.
+        // No bundled-asset cover fallback — an empty cover renders the
+        // honest placeholder tile, never someone else's photo.
         final reel = ref.read(contentRepoProvider).createReel(
               caption: caption.isEmpty ? '✨ New reel' : caption,
-              cover: p.image.isNotEmpty
-                  ? p.image
-                  : 'assets/demo/reels/reel_01.png',
+              cover: p.image,
               videoUrl: isVideo ? p.image : null,
               location: '',
               hashtags: hashtags,

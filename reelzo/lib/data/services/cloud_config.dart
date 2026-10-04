@@ -63,6 +63,14 @@ class CloudConfig {
   static const nMediaCache = 'mediaCache';
   static const nReports = 'reports';
   static const nSaves = 'saves';
+  // ── Social ecosystem (real network surfaces) ──
+  static const nMarket = 'market';           // marketplace listings
+  static const nEvents = 'events';           // events & fundraisers
+  static const nRooms = 'audioRooms';        // audio room sessions
+  static const nRoomThreads = 'roomThreads'; // in-room chat
+  static const nRoomAudio = 'roomAudio';     // walkie-talkie segments
+  static const nLiveFrames = 'liveFrames';   // live video frames
+  static const nCalls = 'calls';             // call signaling
 
   // ── Timing (every network op is time-boxed — the app NEVER hangs) ──────
   static const opTimeout = Duration(seconds: 10);

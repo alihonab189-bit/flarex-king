@@ -12,6 +12,8 @@ import '../../models/reel_model.dart';
 import '../../models/story_model.dart';
 import '../../models/user_model.dart';
 import '../demo/demo_data.dart';
+import '../demo/demo_social.dart'
+    show AudioRoom, Fundraiser, MarketItem, RzEvent;
 import 'cloud_auth.dart';
 import 'cloud_config.dart';
 import 'cloud_db.dart';
@@ -57,6 +59,10 @@ class CloudSync {
     _sub('${CloudConfig.nFollows}', () => _mergeFollows());
     _sub(CloudConfig.nPresence, () => _mergePresence());
     _sub('${CloudConfig.nSaves}/$uid', () => _mergeSaves());
+    // Social ecosystem — marketplace, events & fundraisers, audio rooms.
+    _sub(CloudConfig.nMarket, () => _mergeMarket());
+    _sub(CloudConfig.nEvents, () => _mergeEvents());
+    _sub(CloudConfig.nRooms, () => _mergeRooms());
 
     // Ensure my profile node exists (fresh logins on new devices).
     final meNode =
@@ -424,7 +430,7 @@ class CloudSync {
         hostId: hostId,
         title: j['title'] as String? ?? 'Live',
         category: j['category'] as String? ?? 'Chat',
-        thumbnail: j['thumbnail'] as String? ?? 'assets/demo/live/live_01.png',
+        thumbnail: j['thumbnail'] as String? ?? '',
         viewers: (j['viewers'] as num?)?.toInt() ?? 0,
         live: true,
         guestIds: (j['guests'] as List?)?.cast<String>() ?? const [],
@@ -798,6 +804,114 @@ class CloudSync {
       CloudDb.instance.put(
           '${CloudConfig.nLiveComments}/$liveId/lc_${DateTime.now().millisecondsSinceEpoch}',
           {'uid': _uid, 'name': myName, 'text': text, 'ts': DateTime.now().millisecondsSinceEpoch});
+
+  // ── SOCIAL ECOSYSTEM (market / events / rooms) ───────────────────────
+
+  /// Publish a marketplace listing to the network.
+  Future<void> pushMarketItem(Map<String, dynamic> j) =>
+      CloudDb.instance.put('${CloudConfig.nMarket}/${j['id']}', j);
+
+  /// Publish an event / fundraiser to the network.
+  Future<void> pushEvent(Map<String, dynamic> j) =>
+      CloudDb.instance.put('${CloudConfig.nEvents}/${j['id']}', j);
+
+  /// Publish an audio room session.
+  Future<void> pushRoom(Map<String, dynamic> j) =>
+      CloudDb.instance.put('${CloudConfig.nRooms}/${j['id']}', j);
+
+  /// End/close an audio room.
+  Future<void> pushRoomEnd(String roomId) =>
+      CloudDb.instance.remove('${CloudConfig.nRooms}/$roomId');
+
+  /// REAL room listener join/leave — atomic ±1 on the shared counter.
+  Future<void> pushRoomJoin(String roomId) => CloudDb.instance.patch({
+        '${CloudConfig.nRooms}/$roomId/listeners':
+            {'.sv': {'increment': 1}},
+      });
+
+  Future<void> pushRoomLeave(String roomId) => CloudDb.instance.patch({
+        '${CloudConfig.nRooms}/$roomId/listeners':
+            {'.sv': {'increment': -1}},
+      });
+
+  /// In-room chat — every listener sees every message.
+  Future<void> pushRoomComment(String roomId, String text, String name) =>
+      CloudDb.instance.put(
+          '${CloudConfig.nRoomThreads}/$roomId/c_${DateTime.now().millisecondsSinceEpoch}',
+          {'uid': _uid, 'name': name, 'text': text, 'ts': DateTime.now().millisecondsSinceEpoch});
+
+  /// Walkie-talkie voice segment (base64 AAC) — the room's real audio.
+  Future<void> pushRoomAudio(String roomId, String seq, String b64,
+          {String uid = ''}) =>
+      CloudDb.instance.put('${CloudConfig.nRoomAudio}/$roomId/$seq',
+          {'uid': uid.isEmpty ? _uid : uid, 'b64': b64, 'ts': DateTime.now().millisecondsSinceEpoch});
+
+  /// Live video frame (base64 JPEG) — host pushes, viewers render.
+  Future<void> pushLiveFrame(String liveId, String b64) =>
+      CloudDb.instance.put('${CloudConfig.nLiveFrames}/$liveId/f',
+          {'b64': b64, 'ts': DateTime.now().millisecondsSinceEpoch});
+
+  Future<void> _mergeMarket() async {
+    final v = await _safeGet(CloudConfig.nMarket);
+    if (v is! Map) return;
+    final d = DemoData.I;
+    final list = <MarketItem>[];
+    v.forEach((id, raw) {
+      if (raw is! Map) return;
+      try {
+        list.add(MarketItem.fromJson(
+            Map<String, dynamic>.from(raw as Map)));
+      } catch (_) {}
+    });
+    // Newest first (id carries the publish timestamp).
+    list.sort((a, b) => b.id.compareTo(a.id));
+    d.cloudMarketItems
+      ..clear()
+      ..addAll(list);
+  }
+
+  Future<void> _mergeEvents() async {
+    final v = await _safeGet(CloudConfig.nEvents);
+    if (v is! Map) return;
+    final d = DemoData.I;
+    final events = <RzEvent>[];
+    final causes = <Fundraiser>[];
+    v.forEach((id, raw) {
+      if (raw is! Map) return;
+      final j = Map<String, dynamic>.from(raw as Map);
+      try {
+        if (j['kind'] == 'fundraiser') {
+          causes.add(Fundraiser.fromJson(j));
+        } else {
+          events.add(RzEvent.fromJson(j));
+        }
+      } catch (_) {}
+    });
+    events.sort((a, b) => b.id.compareTo(a.id));
+    d.cloudEvents
+      ..clear()
+      ..addAll(events);
+    d.cloudFundraisers
+      ..clear()
+      ..addAll(causes);
+  }
+
+  Future<void> _mergeRooms() async {
+    final v = await _safeGet(CloudConfig.nRooms);
+    if (v is! Map) return;
+    final d = DemoData.I;
+    final list = <AudioRoom>[];
+    v.forEach((id, raw) {
+      if (raw is! Map) return;
+      try {
+        list.add(AudioRoom.fromJson(
+            Map<String, dynamic>.from(raw as Map)));
+      } catch (_) {}
+    });
+    d.cloudRooms
+      ..clear()
+      ..addAll(list.where((r) => r.live));
+  }
 
   // ── SAVES / REPORTS ───────────────────────────────────────────────────
   Future<void> pushSave(String postId, String? collection) => CloudDb.instance.patch({

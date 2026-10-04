@@ -290,8 +290,7 @@ class _ScheduledScreenState extends ConsumerState<ScheduledScreen> {
                                 'sp_${DateTime.now().millisecondsSinceEpoch}',
                             kind: kind,
                             caption: caption.text.trim(),
-                            image: media?.path ??
-                                'assets/demo/posts/post_03.png',
+                            image: media?.path ?? '',
                             publishAt: _dateLabel(when),
                             publishAtMs:
                                 when.millisecondsSinceEpoch,
@@ -628,7 +627,7 @@ class _DraftsListState extends ConsumerState<_DraftsList> {
 
     final reel = ref.read(contentRepoProvider).createReel(
           caption: caption.isEmpty ? '✨ New reel' : caption,
-          cover: cover.isNotEmpty ? cover : 'assets/demo/reels/reel_01.png',
+          cover: cover,
           videoUrl: isVideo ? media : null,
           location: '',
           music: d['music'] as String?,

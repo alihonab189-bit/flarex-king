@@ -24,6 +24,30 @@ class AudioRoom {
     this.startsInMins = 0,
     this.tags = const [],
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'topic': topic,
+        'hostId': hostId,
+        'speakerIds': speakerIds,
+        'listeners': listeners,
+        'live': live,
+        'startsInMins': startsInMins,
+        'tags': tags,
+      };
+
+  factory AudioRoom.fromJson(Map<String, dynamic> j) => AudioRoom(
+        id: j['id'] as String? ?? '',
+        title: j['title'] as String? ?? 'Untitled room',
+        topic: j['topic'] as String? ?? '',
+        hostId: j['hostId'] as String? ?? '',
+        speakerIds: (j['speakerIds'] as List?)?.cast<String>() ?? const [],
+        listeners: j['listeners'] as int? ?? 0,
+        live: (j['live'] as bool?) ?? true,
+        startsInMins: j['startsInMins'] as int? ?? 0,
+        tags: (j['tags'] as List?)?.cast<String>() ?? const [],
+      );
 }
 
 class MarketItem {
@@ -54,7 +78,7 @@ class MarketItem {
     this.description = '',
   }) : images = (images != null && images.isNotEmpty)
             ? images
-            : (image != null ? [image] : const ['assets/demo/posts/post_09.png']);
+            : (image != null ? [image] : const ['']);
 
   /// Primary photo (cards, grids).
   String get image => images.first;
@@ -105,6 +129,38 @@ class RzEvent {
     this.cover = '',
     this.description = '',
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'hostId': hostId,
+        'venue': venue,
+        'dateLabel': dateLabel,
+        'timeLabel': timeLabel,
+        'going': going,
+        'online': online,
+        'free': free,
+        'price': price,
+        'category': category,
+        'cover': cover,
+        'description': description,
+      };
+
+  factory RzEvent.fromJson(Map<String, dynamic> j) => RzEvent(
+        id: j['id'] as String? ?? '',
+        title: j['title'] as String? ?? 'Untitled event',
+        hostId: j['hostId'] as String? ?? '',
+        venue: j['venue'] as String? ?? '',
+        dateLabel: j['dateLabel'] as String? ?? '',
+        timeLabel: j['timeLabel'] as String? ?? '',
+        going: j['going'] as int? ?? 0,
+        online: (j['online'] as bool?) ?? false,
+        free: (j['free'] as bool?) ?? true,
+        price: j['price'] as int? ?? 0,
+        category: j['category'] as String? ?? 'Meetup',
+        cover: j['cover'] as String? ?? '',
+        description: j['description'] as String? ?? '',
+      );
 }
 
 class Fundraiser {
@@ -127,6 +183,28 @@ class Fundraiser {
     required this.cover,
     this.category = 'Community',
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'org': org,
+        'raised': raised,
+        'goal': goal,
+        'donors': donors,
+        'cover': cover,
+        'category': category,
+      };
+
+  factory Fundraiser.fromJson(Map<String, dynamic> j) => Fundraiser(
+        id: j['id'] as String? ?? '',
+        title: j['title'] as String? ?? 'Untitled cause',
+        org: j['org'] as String? ?? '',
+        raised: j['raised'] as int? ?? 0,
+        goal: j['goal'] as int? ?? 0,
+        donors: j['donors'] as int? ?? 0,
+        cover: j['cover'] as String? ?? '',
+        category: j['category'] as String? ?? 'Community',
+      );
 }
 
 class MusicTrack {

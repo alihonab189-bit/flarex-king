@@ -41,9 +41,8 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(liveRoomProvider(widget.id).notifier).startAmbient();
-    });
+    // No ambient theatre — the room notifier wires the REAL cloud streams
+    // (comments, hearts, viewers, gifts) the moment it builds.
   }
 
   @override

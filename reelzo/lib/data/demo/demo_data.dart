@@ -6,7 +6,7 @@ import '../../models/reel_model.dart';
 import '../../models/story_model.dart';
 import '../../models/user_model.dart';
 import '../local/rz_store.dart';
-import 'demo_social.dart' show MarketItem;
+import 'demo_social.dart' show AudioRoom, Fundraiser, MarketItem, RzEvent;
 
 /// Loads the bundled demo dataset (assets/data/demo_dataset.json) and
 /// keeps the current user session pointer. In Firebase mode this file is
@@ -101,6 +101,19 @@ class DemoData {
 
   /// Listings the user published on Marketplace (persisted).
   final List<MarketItem> userMarketItems = [];
+
+  /// REAL network listings — cloud-synced marketplace from every FLAREX
+  /// user (replaces the old bundled demo catalog entirely).
+  final List<MarketItem> cloudMarketItems = [];
+
+  /// REAL network events — cloud-synced from every host.
+  final List<RzEvent> cloudEvents = [];
+
+  /// REAL network audio rooms — cloud-synced sessions.
+  final List<AudioRoom> cloudRooms = [];
+
+  /// REAL network fundraisers — cloud-synced causes.
+  final List<Fundraiser> cloudFundraisers = [];
 
   /// REAL saved collections: collection name → saved post ids (persisted).
   final Map<String, List<String>> savedCollections = {};

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -39,9 +38,48 @@ final creatorStatsProvider = Provider<CreatorStats>((ref) {
     return DailyPoint(days[i], bucket + reelBucket);
   });
 
-  final followerTrend = List.generate(30, (i) {
-    return DailyPoint('${i + 1}', me.followers - (30 - i) * (1 + (me.followers / 60).round()));
-  });
+  // REAL follower trend: a daily snapshot history persisted on-device.
+  // The chart only ever shows days that actually happened — the first day
+  // is a single point; the curve grows as real days accumulate.
+  final followerTrend = _recordFollowerSnapshot(me.followers);
+
+  // REAL audience age profile — computed from the birthdays my followers
+  // actually set on their profiles. Gender / cities / hour-of-day are not
+  // collected by FLAREX, so those charts stay honestly empty instead of
+  // inventing numbers.
+  final followerIds = DemoData.I.followGraph[me.id] ?? const <String>{};
+  final ageGroups = <String, int>{};
+  final now = DateTime.now();
+  for (final fid in followerIds) {
+    final u = DemoData.I.users.firstWhere((x) => x.id == fid,
+        orElse: () => me);
+    final b = u.birthday;
+    if (b.length < 10) continue;
+    final birth = DateTime.tryParse(b.substring(0, 10));
+    if (birth == null || birth.isAfter(now)) continue;
+    final age = now.difference(birth).inDays ~/ 365;
+    final bucket = age < 13
+        ? null
+        : age < 18
+            ? '13-17'
+            : age < 25
+                ? '18-24'
+                : age < 35
+                    ? '25-34'
+                    : age < 45
+                        ? '35-44'
+                        : age < 55
+                            ? '45-54'
+                            : '55+';
+    if (bucket == null) continue;
+    ageGroups[bucket] = (ageGroups[bucket] ?? 0) + 1;
+  }
+  final audience = AudienceBreakdown(
+    ageGroups: ageGroups,
+    gender: const {},
+    topCities: const {},
+    activeHours: const {},
+  );
 
   final topContent = DemoData.I.posts.where((p) => p.userId == me.id).take(6).map((p) {
     return ContentInsight(
@@ -78,13 +116,86 @@ final creatorStatsProvider = Provider<CreatorStats>((ref) {
         ? 0
         : totalEngagements * 100 / totalReach,
     followers: me.followers,
-    followersGained7d: 0, // computed live from the follow graph below
+    followersGained7d: _followersGained7d(me.followers),
     reachTrend: reachTrend,
     followerTrend: followerTrend,
     topContent: topContent,
-    audience: AudienceBreakdown.demo(Random(42)),
+    audience: audience,
   );
 });
+
+const _trendKey = 'rz_follow_trend_v1';
+
+/// Persists today's real follower count and returns the last 30 recorded
+/// days as the honest trend. Missing days carry the last known value so
+/// the line stays continuous without inventing growth.
+List<DailyPoint> _recordFollowerSnapshot(int followers) {
+  final days = <String, int>{};
+  final now = DateTime.now();
+  String dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  try {
+    // Synchronous best-effort via the app's own storage path.
+    final raw = _trendCache;
+    if (raw != null) {
+      (jsonDecode(raw) as Map<String, dynamic>).forEach((k, v) {
+        days[k] = (v as num).toInt();
+      });
+    }
+  } catch (_) {}
+  days[dayKey(now)] = followers;
+  final points = <DailyPoint>[];
+  var last = followers;
+  for (var i = 29; i >= 0; i--) {
+    final k = dayKey(now.subtract(Duration(days: i)));
+    final v = days[k];
+    if (v != null) last = v;
+    points.add(DailyPoint(k.substring(8), last));
+  }
+  // Fire-and-forget persistence of the merged history.
+  _persistTrend(days);
+  return points;
+}
+
+/// Cache of the trend JSON read synchronously at provider build time.
+String? _trendCache;
+bool _trendRead = false;
+
+Future<void> _persistTrend(Map<String, int> days) async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    if (!_trendRead) {
+      _trendCache = p.getString(_trendKey);
+      _trendRead = true;
+      // Re-merge in case the async read landed after the first compute.
+      (jsonDecode(_trendCache ?? '{}') as Map<String, dynamic>).forEach((k, v) {
+        days.putIfAbsent(k, () => (v as num).toInt());
+      });
+    }
+    // Keep only the last 60 days.
+    final keys = days.keys.toList()..sort();
+    while (keys.length > 60) {
+      days.remove(keys.removeAt(0));
+    }
+    await p.setString(_trendKey, jsonEncode(days));
+  } catch (_) {}
+}
+
+int _followersGained7d(int followers) {
+  try {
+    final raw = _trendCache;
+    if (raw == null) return 0;
+    final days = (jsonDecode(raw) as Map<String, dynamic>);
+    final now = DateTime.now();
+    final weekAgo = now.subtract(const Duration(days: 7));
+    final key = '${weekAgo.year.toString().padLeft(4, '0')}-${weekAgo.month.toString().padLeft(2, '0')}-${weekAgo.day.toString().padLeft(2, '0')}';
+    final then = days[key];
+    if (then == null) return 0;
+    return followers - (then as num).toInt();
+  } catch (_) {
+    return 0;
+  }
+}
 
 /// REAL persisted monetization wallet — gifts earned add, payouts deduct.
 final monetizationProvider =
@@ -92,23 +203,22 @@ final monetizationProvider =
         MonetizationWalletNotifier.new);
 
 class MonetizationWalletNotifier extends Notifier<MonetizationWallet> {
-  static const _key = 'rz_wallet_v1';
+  // v2 — the v1 key carried seeded demo money (₹84,250 balance + fake
+  // payouts). This wallet starts at ZERO and only ever grows from real
+  // earnings (live gifts that actually arrive on the session node).
+  static const _key = 'rz_wallet_v2';
 
   static const _seed = MonetizationWallet(
-    balance: 84250.0,
-    lifetime: 412900.0,
-    thisMonth: 38700.0,
-    payouts: [
-      Payout(id: 'po1', amount: 52000, method: 'UPI · a***@upi', date: '12 Sep', completed: true),
-      Payout(id: 'po2', amount: 48500, method: 'Bank ····4821', date: '05 Sep', completed: true),
-      Payout(id: 'po3', amount: 61000, method: 'UPI · a***@upi', date: '28 Aug', completed: true),
-    ],
+    balance: 0.0,
+    lifetime: 0.0,
+    thisMonth: 0.0,
+    payouts: [],
     streams: [
-      IncomeStream(name: 'Subscriptions', icon: '⭐', earned: 18400, enabled: true),
-      IncomeStream(name: 'Live Gifts', icon: '🎁', earned: 9800, enabled: true),
-      IncomeStream(name: 'Badges', icon: '🎖️', earned: 4200, enabled: true),
-      IncomeStream(name: 'Brand Deals', icon: '🤝', earned: 5100, enabled: true),
-      IncomeStream(name: 'Reels Bonus', icon: '🎬', earned: 1200, enabled: true),
+      IncomeStream(name: 'Subscriptions', icon: '⭐', earned: 0, enabled: true),
+      IncomeStream(name: 'Live Gifts', icon: '🎁', earned: 0, enabled: true),
+      IncomeStream(name: 'Badges', icon: '🎖️', earned: 0, enabled: true),
+      IncomeStream(name: 'Brand Deals', icon: '🤝', earned: 0, enabled: true),
+      IncomeStream(name: 'Reels Bonus', icon: '🎬', earned: 0, enabled: true),
       IncomeStream(name: 'Shopping', icon: '🛍️', earned: 0, enabled: false),
     ],
   );

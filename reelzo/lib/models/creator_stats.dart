@@ -1,4 +1,3 @@
-import 'dart:math';
 
 /// Creator / professional-account analytics & monetization models.
 class CreatorStats {
@@ -72,31 +71,7 @@ class AudienceBreakdown {
     required this.activeHours,
   });
 
-  static AudienceBreakdown demo(Random rng) => AudienceBreakdown(
-        ageGroups: const {
-          '13-17': 6,
-          '18-24': 38,
-          '25-34': 31,
-          '35-44': 16,
-          '45-54': 6,
-          '55+': 3,
-        },
-        gender: const {'Women': 58, 'Men': 41, 'Other': 1},
-        topCities: const {
-          'Mumbai': 18,
-          'Delhi': 14,
-          'Bengaluru': 11,
-          'Kolkata': 7,
-          'Dubai': 5,
-          'London': 4,
-        },
-        activeHours: const {
-          '08:00': 32,
-          '12:00': 58,
-          '16:00': 64,
-          '20:00': 96,
-          '23:00': 41,
-        },
+,
       );
 }
 

@@ -12,7 +12,6 @@ import '../services/cloud_db.dart';
 import '../services/cloud_sync.dart';
 import '../services/firebase_service.dart';
 import '../../providers/settings_providers.dart';
-import 'auth_repository.dart' show AppLatency;
 import 'notification_repository.dart';
 
 /// Fire-and-forget cloud write.
@@ -28,8 +27,17 @@ class LiveRepository {
   bool get _demo => true;
   final _commentBus = <String, StreamController<LiveComment>>{};
   final _heartBus = <String, StreamController<int>>{};
+  final _sessionBus = <String, StreamController<LiveSession>>{};
   final _liveSubs = <String, RtdbSubscription>{};
   final _seenCommentIds = <String, Set<String>>{};
+  // Per-session cutoff: my own comments are shown optimistically; the cloud
+  // echo of anything I sent after this timestamp is skipped (no dupes).
+  final _selfEchoFrom = <String, int>{};
+
+  /// Host uid for a session id ('live_<uid>' → '<uid>'). Legacy ids that
+  /// don't carry the pattern fall back to the id itself.
+  static String hostUidOf(String sessionId) =>
+      sessionId.startsWith('live_') ? sessionId.substring(5) : sessionId;
 
   List<LiveSession> liveNow() {
     if (!_demo) return [];
@@ -44,13 +52,40 @@ class LiveRepository {
   LiveSession sessionById(String id) =>
       DemoData.I.lives.firstWhere((l) => l.id == id, orElse: () => DemoData.I.lives.first);
 
-  /// REAL viewer count — comes from the cloud (host merge + viewer
-  /// heartbeats). No simulated drift anywhere.
-  Stream<int> viewersStream(String sessionId) {
-    return Stream.periodic(const Duration(seconds: 4), (_) {
+  /// REAL session stream — a live cloud subscription on the session node.
+  /// Viewer joins/leaves and gifts increment the same counter atomically
+  /// ({"​.sv": {"increment": N}}), so every device sees the truth of the
+  /// network. Emits the merged local session whenever the cloud changes.
+  Stream<LiveSession> sessionStream(String sessionId) {
+    _sessionBus.putIfAbsent(
+        sessionId, () => StreamController<LiveSession>.broadcast());
+    final bus = _sessionBus[sessionId]!;
+    void emit() {
       final i = DemoData.I.lives.indexWhere((l) => l.id == sessionId);
-      return i < 0 ? 0 : DemoData.I.lives[i].viewers;
-    });
+      if (i >= 0) bus.add(DemoData.I.lives[i]);
+    }
+
+    if (CloudSync.I.attached && !_liveSubs.containsKey('s_$sessionId')) {
+      final host = hostUidOf(sessionId);
+      _liveSubs['s_$sessionId'] = CloudDb.instance
+          .listen('${CloudConfig.nLives}/$host', onSnapshot: (v) {
+        if (v is! Map) return;
+        final i = DemoData.I.lives.indexWhere((l) => l.id == sessionId);
+        if (i < 0) return;
+        final l = DemoData.I.lives[i];
+        DemoData.I.lives[i] = l.copyWith(
+          viewers: (v['viewers'] as num?)?.toInt() ?? l.viewers,
+          totalHearts:
+              (v['totalHearts'] as num?)?.toInt() ?? l.totalHearts,
+          giftEarnings:
+              (v['giftEarnings'] as num?)?.toInt() ?? l.giftEarnings,
+        );
+        emit();
+      });
+    }
+    // Seed the bus with the current value so late listeners render instantly.
+    Timer(const Duration(milliseconds: 10), emit);
+    return bus.stream;
   }
 
   Stream<LiveComment> commentStream(String sessionId) {
@@ -70,7 +105,16 @@ class LiveRepository {
         for (final e in entries) {
           if (seen.contains('${e.key}')) continue;
           seen.add('${e.key}');
+          if (seen.length > 500) {
+            // Bound the dedup set — old keys leave, memory stays flat.
+            seen.remove(seen.first);
+          }
           final j = e.value as Map;
+          final fromSelf = '${j['uid'] ?? ''}' == DemoData.I.currentUserId;
+          final ts = (j['ts'] as num?)?.toInt() ?? 0;
+          // Skip MY echo (already shown optimistically) — anything I sent
+          // after this session's cutoff. Older history still renders.
+          if (fromSelf && ts >= (_selfEchoFrom[sessionId] ?? 0)) continue;
           _commentBus[sessionId]?.add(LiveComment(
             userId: '${j['uid'] ?? ''}',
             text: j['text'] as String? ?? '',
@@ -94,22 +138,27 @@ class LiveRepository {
     if (i >= 0) {
       DemoData.I.lives[i] =
           DemoData.I.lives[i].copyWith(totalHearts: DemoData.I.lives[i].totalHearts + 1);
-      // REAL: the host's heart counter grows on every device.
-      if (CloudSync.I.attached) {
-        _cloudL(CloudDb.instance.put(
-            '${CloudConfig.nLives}/$sessionId/totalHearts',
-            DemoData.I.lives[i].totalHearts));
-      }
+    }
+    // REAL: atomic server-side increment — safe with many viewers at once
+    // (last-writer-wins PUTs would silently drop hearts).
+    if (CloudSync.I.attached) {
+      _cloudL(CloudDb.instance.patch({
+        '${CloudConfig.nLives}/${hostUidOf(sessionId)}/totalHearts':
+            {'.sv': {'increment': 1}},
+      }));
     }
   }
 
   void sendComment(String sessionId, String text) {
+    // Optimistic local render — the room shows my comment NOW.
+    _selfEchoFrom[sessionId] = DateTime.now().millisecondsSinceEpoch - 2000;
     _commentBus[sessionId]?.add(LiveComment(
       userId: DemoData.I.currentUserId,
       text: text,
       isHost: false,
     ));
-    // REAL live chat — every viewer sees it instantly.
+    // REAL live chat — every device on the network receives it via the
+    // cloud comment node (my own copy is deduped by the echo window).
     if (CloudSync.I.attached) {
       _cloudL(CloudSync.I.pushLiveComment(
           sessionId, text, DemoData.I.me.username));
@@ -127,6 +176,33 @@ class LiveRepository {
       userId: DemoData.I.currentUserId,
       text: 'sent a $gift 🎁',
     ));
+    // REAL cross-device gift economy: the counter increments atomically on
+    // the session node; the HOST device hears the change and credits its
+    // own wallet — the viewer's device never touches the host's money.
+    if (CloudSync.I.attached) {
+      _cloudL(CloudDb.instance.patch({
+        '${CloudConfig.nLives}/${hostUidOf(sessionId)}/giftEarnings':
+            {'.sv': {'increment': coins}},
+      }));
+    }
+  }
+
+  /// REAL viewer join/leave — atomic ±1 on the session node. Called by the
+  /// room notifier on build/dispose so the count reflects actual presence.
+  void viewerJoined(String sessionId) {
+    if (!CloudSync.I.attached) return;
+    _cloudL(CloudDb.instance.patch({
+      '${CloudConfig.nLives}/${hostUidOf(sessionId)}/viewers':
+          {'.sv': {'increment': 1}},
+    }));
+  }
+
+  void viewerLeft(String sessionId) {
+    if (!CloudSync.I.attached) return;
+    _cloudL(CloudDb.instance.patch({
+      '${CloudConfig.nLives}/${hostUidOf(sessionId)}/viewers':
+          {'.sv': {'increment': -1}},
+    }));
   }
 
   void endLive(String sessionId) {
@@ -149,7 +225,8 @@ class LiveRepository {
     bool allowGuests = true,
     bool allowComments = true,
   }) async {
-    await Future.delayed(AppLatency.medium);
+    // No artificial latency — going live is instant, the cloud push below
+    // is the real network work.
     final me = DemoData.I.currentUserId;
     final s = LiveSession(
       id: 'live_$me',

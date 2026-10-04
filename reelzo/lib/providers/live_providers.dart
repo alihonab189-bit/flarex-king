@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -55,17 +54,59 @@ class LiveRoomState {
 }
 
 class LiveRoomNotifier extends FamilyNotifier<LiveRoomState, String> {
-  Timer? _ambient;
-  final _rng = Random();
-  StreamSubscription? _viewSub;
+  StreamSubscription<LiveComment>? _commentSub;
+  StreamSubscription<int>? _heartSub;
+  StreamSubscription<LiveSession>? _sessionSub;
+  bool _isHost = false;
+  int _lastGiftSeen = 0;
 
   @override
   LiveRoomState build(String arg) {
-    final session = ref.read(liveRepoProvider).sessionById(arg);
+    final repo = ref.read(liveRepoProvider);
+    final session = repo.sessionById(arg);
+    _isHost = session.hostId == DemoData.I.currentUserId;
+    _lastGiftSeen = session.giftEarnings;
     ref.onDispose(() {
-      _ambient?.cancel();
-      _viewSub?.cancel();
+      _commentSub?.cancel();
+      _heartSub?.cancel();
+      _sessionSub?.cancel();
+      // REAL presence: leaving the room decrements the shared counter.
+      if (!_isHost) repo.viewerLeft(arg);
     });
+
+    // REAL presence: joining the room increments the SAME counter every
+    // other viewer uses — the count is the network's truth.
+    if (!_isHost) repo.viewerJoined(arg);
+
+    // REAL remote comments — every device's comments arrive via the cloud
+    // node (my own are already shown optimistically and deduped).
+    _commentSub = repo.commentStream(arg).listen((c) {
+      final next = [...state.comments, c];
+      state = state.copyWith(
+          comments: next.length > 80 ? next.sublist(next.length - 60) : next);
+    });
+
+    // REAL hearts — atomic increments from every device land here.
+    _heartSub = repo.heartStream(arg).listen((_) {
+      state = state.copyWith(hearts: state.hearts + 1);
+    });
+
+    // REAL viewers / gift economy — the shared session node is the source
+    // of truth. Host credits its wallet when gifts arrive remotely.
+    _sessionSub = repo.sessionStream(arg).listen((s) {
+      state = state.copyWith(
+          session: s, viewers: s.viewers, hearts: s.totalHearts);
+      if (_isHost && s.giftEarnings > _lastGiftSeen) {
+        final delta = s.giftEarnings - _lastGiftSeen;
+        _lastGiftSeen = s.giftEarnings;
+        ref
+            .read(monetizationProvider.notifier)
+            .addEarning('Live Gifts', delta * 0.10);
+      } else if (s.giftEarnings != _lastGiftSeen) {
+        _lastGiftSeen = s.giftEarnings;
+      }
+    });
+
     return LiveRoomState(
       session: session,
       viewers: session.viewers,
@@ -74,69 +115,22 @@ class LiveRoomNotifier extends FamilyNotifier<LiveRoomState, String> {
     );
   }
 
-  void startAmbient() {
-    _ambient?.cancel();
-    _ambient = Timer.periodic(const Duration(milliseconds: 2400), (t) {
-      final users = DemoData.I.users;
-      const texts = [
-        'this stream is so smooth 🔥',
-        'hii from Delhi!!',
-        '😍😍',
-        'play the trending audio pls',
-        'who else here from reels?',
-        'say hi to me!! 👋',
-        'first time in a live, wow',
-        'the guests are hilarious 😂',
-        'greetings from Dubai ✨',
-        'welcome new followers 💜',
-      ];
-      state = state.copyWith(
-        comments: [
-          ...state.comments,
-          LiveComment(
-            userId: users[_rng.nextInt(users.length)].id,
-            text: texts[_rng.nextInt(texts.length)],
-          ),
-        ],
-        viewers: state.viewers + _rng.nextInt(9) - 3,
-        hearts: state.hearts + _rng.nextInt(14),
-      );
-      // keep list bounded
-      if (state.comments.length > 60) {
-        state = state.copyWith(
-            comments: state.comments.sublist(state.comments.length - 40));
-      }
-    });
-  }
-
-  void sendComment(String text) {
-    state = state.copyWith(comments: [
-      ...state.comments,
-      LiveComment(
-          userId: DemoData.I.currentUserId, text: text, isHost: false),
-    ]);
-  }
-
-  void sendHeart() {
-    state = state.copyWith(hearts: state.hearts + 1);
-    ref.read(liveRepoProvider).sendHeart(arg);
-  }
-
-  /// REAL gift economy: 1) spend coins (false → insufficient — the UI
-  /// shows a top-up prompt), 2) persist via the repo (adds to the
-  /// session's giftEarnings), 3) credit the HOST wallet (coins → ₹ at
-  /// ₹0.10 per coin) so the monetization screen updates live.
+  /// REAL gift economy: 1) spend MY coins (false → insufficient — the UI
+  /// shows a top-up prompt), 2) the repo increments the session's shared
+  /// giftEarnings on the cloud node, 3) the HOST device hears the change
+  /// and credits ITS wallet. Sending a gift never credits my own wallet
+  /// unless I am the host of this live.
   bool sendGift(String gift, {required int coins}) {
     final spent =
         ref.read(coinsProvider.notifier).spend(coins, 'Gift: $gift');
     if (!spent) return false;
     ref.read(liveRepoProvider).sendGift(arg, gift, coins: coins);
-    ref
-        .read(monetizationProvider.notifier)
-        .addEarning('Live Gifts', coins * 0.10);
     state = state.copyWith(comments: [
       ...state.comments,
-      LiveComment(userId: DemoData.I.currentUserId, text: 'sent a $gift 🎁'),
+      LiveComment(
+          userId: DemoData.I.currentUserId,
+          text: 'sent a $gift 🎁',
+          isHost: false),
     ]);
     return true;
   }

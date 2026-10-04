@@ -233,7 +233,10 @@ class DmNotesNotifier extends Notifier<List<DmNote>> {
   @override
   List<DmNote> build() {
     _load();
-    return DemoSocial.notes;
+    // Honest start: an EMPTY notes tray. The old bundled demo notes came
+    // from legacy bot accounts (u02/u05/u07) — gone. Only notes the user
+    // actually writes (or their real friends' synced notes) render here.
+    return [];
   }
 
   Future<void> _load() async {

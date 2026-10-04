@@ -16,12 +16,25 @@ class AnalyticsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final stats = ref.watch(creatorStatsProvider);
     final a = stats.audience;
-    final maxAge =
-        a.ageGroups.values.reduce((x, y) => x > y ? x : y).toDouble();
-    final maxCity =
-        a.topCities.values.reduce((x, y) => x > y ? x : y).toDouble();
-    final maxHour =
-        a.activeHours.values.reduce((x, y) => x > y ? x : y).toDouble();
+    // Empty-safe maxima — real audience data starts empty and fills as
+    // followers actually set birthdays / engage. No invented numbers.
+    final maxAge = a.ageGroups.isEmpty
+        ? 1.0
+        : a.ageGroups.values.reduce((x, y) => x > y ? x : y).toDouble();
+    final maxCity = a.topCities.isEmpty
+        ? 1.0
+        : a.topCities.values.reduce((x, y) => x > y ? x : y).toDouble();
+    final maxHour = a.activeHours.isEmpty
+        ? 1.0
+        : a.activeHours.values.reduce((x, y) => x > y ? x : y).toDouble();
+    Widget emptyChart(String text) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Text(text,
+              style: const TextStyle(
+                  fontFamily: ReelzoTheme.fontFamily,
+                  fontSize: 12.5,
+                  color: RzColors.textSecondary)),
+        );
 
     return DefaultTabController(
       length: 2,
@@ -154,12 +167,16 @@ class AnalyticsScreen extends ConsumerWidget {
                               fontWeight: FontWeight.w800,
                               color: RzColors.textPrimary)),
                       const SizedBox(height: 10),
-                      for (final e in a.ageGroups.entries)
-                        BarRow(
-                          label: e.key,
-                          value: e.value / maxAge,
-                          valueLabel: '${e.value}%',
-                        ),
+                      if (a.ageGroups.isEmpty)
+                        emptyChart(
+                            'No age data yet — it appears as followers set birthdays on their profiles.')
+                      else
+                        for (final e in a.ageGroups.entries)
+                          BarRow(
+                            label: e.key,
+                            value: e.value / maxAge,
+                            valueLabel: '${e.value}',
+                          ),
                     ],
                   ),
                 ),
@@ -175,45 +192,49 @@ class AnalyticsScreen extends ConsumerWidget {
                               fontWeight: FontWeight.w800,
                               color: RzColors.textPrimary)),
                       const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          for (final e in a.gender.entries)
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      SizedBox(
-                                        width: 52,
-                                        height: 52,
-                                        child: CircularProgressIndicator(
-                                          value: e.value / 100,
-                                          strokeWidth: 6,
-                                          strokeCap: StrokeCap.round,
-                                          color: RzColors.brandPink,
-                                          backgroundColor:
-                                              RzColors.surfaceHigh,
+                      if (a.gender.isEmpty)
+                        emptyChart(
+                            'FLAREX does not collect gender — this chart stays empty unless that changes.')
+                      else
+                        Row(
+                          children: [
+                            for (final e in a.gender.entries)
+                              Expanded(
+                                child: Column(
+                                  children: [
+                                    Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        SizedBox(
+                                          width: 52,
+                                          height: 52,
+                                          child: CircularProgressIndicator(
+                                            value: e.value / 100,
+                                            strokeWidth: 6,
+                                            strokeCap: StrokeCap.round,
+                                            color: RzColors.brandPink,
+                                            backgroundColor:
+                                                RzColors.surfaceHigh,
+                                          ),
                                         ),
-                                      ),
-                                      Text('${e.value}%',
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w900,
-                                              color:
-                                                  RzColors.textPrimary)),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(e.key,
-                                      style: const TextStyle(
-                                          fontSize: 10.5,
-                                          color: RzColors.textSecondary)),
-                                ],
+                                        Text('${e.value}%',
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w900,
+                                                color:
+                                                    RzColors.textPrimary)),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(e.key,
+                                        style: const TextStyle(
+                                            fontSize: 10.5,
+                                            color: RzColors.textSecondary)),
+                                  ],
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -229,12 +250,16 @@ class AnalyticsScreen extends ConsumerWidget {
                               fontWeight: FontWeight.w800,
                               color: RzColors.textPrimary)),
                       const SizedBox(height: 10),
-                      for (final e in a.topCities.entries)
-                        BarRow(
-                          label: e.key,
-                          value: e.value / maxCity,
-                          valueLabel: '${e.value}%',
-                        ),
+                      if (a.topCities.isEmpty)
+                        emptyChart(
+                            "No city data yet — follower locations are not collected.")
+                      else
+                        for (final e in a.topCities.entries)
+                          BarRow(
+                            label: e.key,
+                            value: e.value / maxCity,
+                            valueLabel: '${e.value}',
+                          ),
                     ],
                   ),
                 ),
@@ -257,12 +282,16 @@ class AnalyticsScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      for (final e in a.activeHours.entries)
-                        BarRow(
-                          label: e.key,
-                          value: e.value / maxHour,
-                          valueLabel: '${e.value}',
-                        ),
+                      if (a.activeHours.isEmpty)
+                        emptyChart(
+                            'Hour-by-hour activity needs real engagement history — it fills up as your content is seen.')
+                      else
+                        for (final e in a.activeHours.entries)
+                          BarRow(
+                            label: e.key,
+                            value: e.value / maxHour,
+                            valueLabel: '${e.value}',
+                          ),
                       const SizedBox(height: 6),
                       Text(
                         'Tip: post 1-2h before peak activity for best reach 📈',
