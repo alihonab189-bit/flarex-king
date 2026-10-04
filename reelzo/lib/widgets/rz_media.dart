@@ -6,7 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_colors.dart';
-import '../data/services/cloud_db.dart';
+import '../data/services/rz_node_db.dart';
 
 /// Universal media renderer — resolves network / local-file / asset sources
 /// in one widget. Used by feeds, grids, stories, chat, marketplace and
@@ -45,10 +45,10 @@ class RzMediaImage extends StatelessWidget {
   }
 
   Widget _core(BoxFit f) {
-    // Cloud-synced small media (RTDB base64 fallback channel)
-    if (src.startsWith('rtdb://')) {
+    // Vault manifests (3GB chunk vault) + legacy rtdb:// refs
+    if (src.startsWith('rtdb://') || src.startsWith('vault://')) {
       return _FetchedImage(
-        fetcher: () => CloudDb.instance.fetchMedia(src),
+        fetcher: () => RzNodeDB.I.fetchMedia(src),
         fit: f,
         width: width,
         height: height,

@@ -11,7 +11,7 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
-import '../../data/services/cloud_sync.dart';
+import '../../data/services/rz_sync.dart';
 import '../../models/app_notification.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/feed_providers.dart';
@@ -260,7 +260,7 @@ class _EventsTab extends ConsumerWidget {
                       ref.read(createdEventsProvider));
                   // REAL network publish — the event is visible to every
                   // FLAREX user via the cloud events node.
-                  unawaited(CloudSync.I
+                  unawaited(RzSync.I
                       .pushEvent(event.toJson())
                       .catchError((_) {}));
                   // REAL invitations — every follower receives a

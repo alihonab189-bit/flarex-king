@@ -6,9 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'data/local/rz_store.dart';
-import 'data/services/cloud_config.dart';
-import 'data/services/cloud_sync.dart';
-import 'data/services/firebase_service.dart';
+import 'data/services/rz_chunk_vault.dart';
+import 'data/services/rz_node_db.dart';
+import 'data/services/rz_status.dart';
+import 'data/services/rz_sync.dart';
 import 'providers/settings_providers.dart' show preloadStringSets;
 import 'providers/sync_bridge.dart';
 
@@ -22,7 +23,7 @@ Future<void> main() async {
   ));
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
-  // Persistence first — restores the cached cloud snapshot (warm start).
+  // Persistence first — restores the device vault (warm start).
   await RzStore.I.init();
   await preloadStringSets();
 
@@ -32,23 +33,22 @@ Future<void> main() async {
     onPause: () => RzStore.I.save(),
   );
 
-  // v3.0.1+ STARTUP CONTRACT — UI FIRST, ALWAYS.
-  // Cloud boots in the background with a hard ceiling; the splash has its
-  // own watchdog so the user NEVER stares at a frozen splash screen.
-  unawaited(_bootCloud());
+  // v4.0.0 STARTUP CONTRACT — UI FIRST, ALWAYS.
+  // FLAREX NET is fully offline: the device database, the 3GB chunk vault
+  // and the mesh radios all boot in the background in milliseconds — there
+  // is no network handshake anywhere in the startup path.
+  unawaited(_bootNet());
   runApp(ProviderScope(child: const ReelzoApp()));
 }
 
-Future<void> _bootCloud() async {
+Future<void> _bootNet() async {
   try {
-    await FirebaseService.instance
-        .initialize()
-        .timeout(CloudConfig.bootTimeout, onTimeout: () {
-      FirebaseService.instance.degradeToOffline();
-    });
-  } catch (_) {
-    FirebaseService.instance.degradeToOffline();
+    await RzNodeDB.I.open(); // own embedded database engine
+    await RzChunkVault.I.open(); // 3GB chunked media vault
+    await RzStatus.I.initialize();
+  } catch (e) {
+    debugPrint('bootNet: $e');
   }
   // Hook the sync engine's dataset merges into riverpod lookups.
-  CloudSync.onDatasetChanged = bumpDatasetVersion;
+  RzSync.onDatasetChanged = bumpDatasetVersion;
 }

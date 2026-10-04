@@ -14,7 +14,7 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
-import '../../data/services/cloud_sync.dart';
+import '../../data/services/rz_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../models/message_model.dart';
 import '../../widgets/app_avatar.dart';
@@ -1309,7 +1309,7 @@ class _SellFormState extends ConsumerState<_SellForm> {
                 // REAL network publish — the listing goes to the cloud so
                 // every FLAREX user sees it in their Marketplace.
                 final listing = DemoData.I.userMarketItems.first;
-                unawaited(CloudSync.I.pushMarketItem(listing.toJson())
+                unawaited(RzSync.I.pushMarketItem(listing.toJson())
                     .catchError((_) {}));
                 ref.read(marketVersionProvider.notifier).state++;
                 Navigator.pop(context);

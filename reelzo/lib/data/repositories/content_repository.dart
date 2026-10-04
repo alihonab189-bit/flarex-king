@@ -10,10 +10,10 @@ import '../../models/reel_model.dart';
 import '../../models/reel_ad_catalog.dart';
 import '../../models/user_model.dart';
 import '../demo/demo_data.dart';
-import '../services/cloud_db.dart';
-import '../services/cloud_config.dart';
-import '../services/cloud_sync.dart';
-import '../services/firebase_service.dart';
+import '../services/rz_node_db.dart';
+import '../services/rz_paths.dart';
+import '../services/rz_sync.dart';
+import '../services/rz_status.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/settings_providers.dart';
 import 'auth_repository.dart' show AppLatency;
@@ -222,8 +222,8 @@ class ContentRepositoryImpl implements ContentRepository {
       return p.copyWith(
           liked: liked, likes: p.likes + (liked ? 1 : -1));
     });
-    if (p != null && CloudSync.I.attached) {
-      _cloud(CloudSync.I.pushLike(
+    if (p != null && RzSync.I.attached) {
+      _cloud(RzSync.I.pushLike(
         postId: postId,
         authorUid: p.userId,
         liked: p.liked,
@@ -240,8 +240,8 @@ class ContentRepositoryImpl implements ContentRepository {
       final saved = !p.saved;
       return p.copyWith(saved: saved, saves: p.saves + (saved ? 1 : -1));
     });
-    if (p != null && CloudSync.I.attached) {
-      _cloud(CloudSync.I.pushSave(postId, p.saved ? 'All posts' : null));
+    if (p != null && RzSync.I.attached) {
+      _cloud(RzSync.I.pushSave(postId, p.saved ? 'All posts' : null));
     }
     return p;
   }
@@ -276,13 +276,13 @@ class ContentRepositoryImpl implements ContentRepository {
       );
       DemoData.I.posts.insert(0, artifact);
       // REAL: the repost artifact is a real post on the network too.
-      if (CloudSync.I.attached) {
-        _cloud(CloudSync.I.pushPost(artifact));
+      if (RzSync.I.attached) {
+        _cloud(RzSync.I.pushPost(artifact));
       }
     } else if (!updated.reposted && existing >= 0) {
       DemoData.I.posts.removeAt(existing);
-      if (CloudSync.I.attached) {
-        _cloud(CloudSync.I.deletePost(artifactId));
+      if (RzSync.I.attached) {
+        _cloud(RzSync.I.deletePost(artifactId));
       }
     }
     return updated;
@@ -295,9 +295,9 @@ class ContentRepositoryImpl implements ContentRepository {
   @override
   Post? updateCaption(String postId, String caption) {
     final p = _mutate(postId, (p) => p.copyWith(caption: caption));
-    if (p != null && CloudSync.I.attached) {
-      _cloud(CloudDb.instance
-          .put('${CloudConfig.nPosts}/$postId/caption', caption));
+    if (p != null && RzSync.I.attached) {
+      _cloud(RzNodeDB.I
+          .put('${RzDbPaths.nPosts}/$postId/caption', caption));
     }
     return p;
   }
@@ -308,9 +308,9 @@ class ContentRepositoryImpl implements ContentRepository {
     if (i < 0) return null;
     final p = DemoData.I.posts[i];
     DemoData.I.posts.removeAt(i);
-    if (CloudSync.I.attached && !postId.startsWith('rp_')) {
-      _cloud(CloudSync.I.deletePost(postId));
-      _cloud(CloudSync.I.bumpPostsCount(_meId, -1));
+    if (RzSync.I.attached && !postId.startsWith('rp_')) {
+      _cloud(RzSync.I.deletePost(postId));
+      _cloud(RzSync.I.bumpPostsCount(_meId, -1));
     }
     return p;
   }
@@ -322,9 +322,9 @@ class ContentRepositoryImpl implements ContentRepository {
   @override
   Post? toggleCommentsOff(String postId) {
     final p = _mutate(postId, (p) => p.copyWith(commentsDisabled: !p.commentsDisabled));
-    if (p != null && CloudSync.I.attached) {
-      _cloud(CloudDb.instance
-          .put('${CloudConfig.nPosts}/$postId/commentsDisabled', p.commentsDisabled));
+    if (p != null && RzSync.I.attached) {
+      _cloud(RzNodeDB.I
+          .put('${RzDbPaths.nPosts}/$postId/commentsDisabled', p.commentsDisabled));
     }
     return p;
   }
@@ -341,8 +341,8 @@ class ContentRepositoryImpl implements ContentRepository {
   List<Comment> commentsFor(String postId) {
     final list = _comments.putIfAbsent(postId, () => []);
     // REAL comments arrive from the cloud — pull them on first open.
-    if (list.isEmpty && CloudSync.I.attached && !postId.startsWith('local')) {
-      _cloud(CloudSync.I.pullComments(postId).then((remote) {
+    if (list.isEmpty && RzSync.I.attached && !postId.startsWith('local')) {
+      _cloud(RzSync.I.pullComments(postId).then((remote) {
         if (remote.isNotEmpty &&
             (_comments[postId]?.isEmpty ?? true)) {
           _comments[postId] = remote;
@@ -387,14 +387,14 @@ class ContentRepositoryImpl implements ContentRepository {
       }
     }
     // REAL cloud comment (+ optional photo upload).
-    if (CloudSync.I.attached) {
+    if (RzSync.I.attached) {
       final authorUid = owner ?? '';
       _cloud(() async {
         String? img = c.image;
         if (img != null && img.startsWith('/')) {
-          img = await CloudSync.I.uploadImageFile(img) ?? img;
+          img = await RzSync.I.uploadImageFile(img) ?? img;
         }
-        await CloudSync.I.pushComment(
+        await RzSync.I.pushComment(
           postId: postId,
           authorUid: authorUid,
           c: c.copyWith(image: img),
@@ -418,9 +418,9 @@ class ContentRepositoryImpl implements ContentRepository {
     final c = list[i];
     final liked = !c.liked;
     list[i] = c.copyWith(liked: liked, likes: c.likes + (liked ? 1 : -1));
-    if (CloudSync.I.attached) {
-      _cloud(CloudDb.instance
-          .put('${CloudConfig.nComments}/$postId/$commentId/likes', list[i].likes));
+    if (RzSync.I.attached) {
+      _cloud(RzNodeDB.I
+          .put('${RzDbPaths.nComments}/$postId/$commentId/likes', list[i].likes));
     }
     return list[i];
   }
@@ -563,8 +563,8 @@ class ContentRepositoryImpl implements ContentRepository {
       final liked = !r.liked;
       return r.copyWith(liked: liked, likes: r.likes + (liked ? 1 : -1));
     });
-    if (r != null && CloudSync.I.attached) {
-      _cloud(CloudSync.I.pushLike(
+    if (r != null && RzSync.I.attached) {
+      _cloud(RzSync.I.pushLike(
         postId: reelId,
         authorUid: r.userId,
         liked: r.liked,
@@ -629,18 +629,18 @@ class ContentRepositoryImpl implements ContentRepository {
           caption.isEmpty ? 'New post' : caption.split('\n').first);
     }
     // REAL publish: upload media → write the post for EVERYONE.
-    if (CloudSync.I.attached) {
+    if (RzSync.I.attached) {
       _cloud(() async {
         final cloudMedia = <MediaItem>[];
         for (final m in p.media) {
           var src = m.src;
           if (m.type == 'image' && src.startsWith('/')) {
-            src = await CloudSync.I.uploadImageFile(src) ?? src;
+            src = await RzSync.I.uploadImageFile(src) ?? src;
           }
           cloudMedia.add(MediaItem(type: m.type, src: src, aspect: m.aspect));
         }
-        await CloudSync.I.pushPost(p.copyWith(media: cloudMedia));
-        await CloudSync.I.bumpPostsCount(_meId, 1);
+        await RzSync.I.pushPost(p.copyWith(media: cloudMedia));
+        await RzSync.I.bumpPostsCount(_meId, 1);
       }());
     }
     return p;
@@ -677,18 +677,18 @@ class ContentRepositoryImpl implements ContentRepository {
     );
     if (_demo) DemoData.I.reels.insert(0, r);
     // REAL publish: video → Storage, cover → Storage/base64.
-    if (CloudSync.I.attached) {
+    if (RzSync.I.attached) {
       _cloud(() async {
         String video = r.videoUrl ?? '';
         String cover = r.cover;
         if (video.startsWith('/')) {
-          video = await CloudSync.I.uploadVideoFile(video) ?? '';
+          video = await RzSync.I.uploadVideoFile(video) ?? '';
         }
         if (cover.startsWith('/')) {
-          cover = await CloudSync.I.uploadImageFile(cover) ?? cover;
+          cover = await RzSync.I.uploadImageFile(cover) ?? cover;
         }
         if (video.isEmpty) return; // no transport for video yet — stays local
-        await CloudSync.I.pushPost(
+        await RzSync.I.pushPost(
           Post(
             id: r.id,
             userId: r.userId,
@@ -700,7 +700,7 @@ class ContentRepositoryImpl implements ContentRepository {
           ),
           isReel: true,
         );
-        await CloudSync.I.bumpPostsCount(_meId, 1);
+        await RzSync.I.bumpPostsCount(_meId, 1);
       }());
     }
     return r;
@@ -714,7 +714,7 @@ class SocialRepository {
   }
   final Ref _ref;
 
-  bool get _demo => FirebaseService.instance.demoMode;
+  bool get _demo => RzStatus.I.demoMode;
   String get _meId => DemoData.I.currentUserId;
 
   // ── Privacy sets persistence (blocked / restricted / muted) ──────────
@@ -777,11 +777,11 @@ class SocialRepository {
         .removeWhere((r) => r['from'] == fromId && r['to'] == _meId);
     _addEdge(fromId, _meId);
     // REAL: the requester's follow lands on the network graph.
-    if (CloudSync.I.attached) {
-      _cloud(CloudDb.instance.patch({
-        '${CloudConfig.nFollows}/$_meId/followers/$fromId': true,
-        '${CloudConfig.nFollows}/$fromId/following/$_meId': true,
-        '${CloudConfig.nFollowRequests}/$_meId/$fromId': null,
+    if (RzSync.I.attached) {
+      _cloud(RzNodeDB.I.patch({
+        '${RzDbPaths.nFollows}/$_meId/followers/$fromId': true,
+        '${RzDbPaths.nFollows}/$fromId/following/$_meId': true,
+        '${RzDbPaths.nFollowRequests}/$_meId/$fromId': null,
       }));
     }
   }
@@ -836,8 +836,8 @@ class SocialRepository {
     if (userId == meId || !_demo) return 'noop';
     if (isFollowing(userId)) {
       _removeEdge(meId, userId);
-      if (CloudSync.I.attached) {
-        _cloud(CloudSync.I.pushFollow(
+      if (RzSync.I.attached) {
+        _cloud(RzSync.I.pushFollow(
             target: userId, follow: false, myName: DemoData.I.me.username));
       }
       return 'unfollowed';
@@ -846,8 +846,8 @@ class SocialRepository {
     if (target.isPrivate && !hasRequested(userId)) {
       DemoData.I.followRequests.add({'from': meId, 'to': userId});
       _ref.read(usersVersionProvider.notifier).state++;
-      if (CloudSync.I.attached) {
-        _cloud(CloudSync.I.pushFollowRequest(userId));
+      if (RzSync.I.attached) {
+        _cloud(RzSync.I.pushFollowRequest(userId));
       }
       return 'requested';
     }
@@ -859,8 +859,8 @@ class SocialRepository {
       return 'cancelled';
     }
     _addEdge(meId, userId);
-    if (CloudSync.I.attached) {
-      _cloud(CloudSync.I.pushFollow(
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.pushFollow(
           target: userId, follow: true, myName: DemoData.I.me.username));
     }
     return 'followed';
@@ -869,10 +869,10 @@ class SocialRepository {
   /// Owner removes one of their own followers.
   void removeFollower(String followerId, String ownerId) {
     _removeEdge(followerId, ownerId);
-    if (CloudSync.I.attached && ownerId == _meId) {
-      _cloud(CloudDb.instance.patch({
-        '${CloudConfig.nFollows}/$ownerId/followers/$followerId': null,
-        '${CloudConfig.nFollows}/$followerId/following/$ownerId': null,
+    if (RzSync.I.attached && ownerId == _meId) {
+      _cloud(RzNodeDB.I.patch({
+        '${RzDbPaths.nFollows}/$ownerId/followers/$followerId': null,
+        '${RzDbPaths.nFollows}/$followerId/following/$ownerId': null,
       }));
     }
   }
@@ -986,8 +986,8 @@ class SocialRepository {
     _persistReports();
     DemoData.I.logActivity('Reported @${DemoData.I.userById(targetId).username}', reason);
     // REAL moderation queue on the server.
-    if (CloudSync.I.attached) {
-      _cloud(CloudSync.I.pushReport(targetId, reason, ''));
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.pushReport(targetId, reason, ''));
     }
   }
 

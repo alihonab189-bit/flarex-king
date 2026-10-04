@@ -6,10 +6,10 @@ import 'package:uuid/uuid.dart';
 
 import '../../models/message_model.dart';
 import '../demo/demo_data.dart';
-import '../services/cloud_sync.dart';
-import '../services/firebase_service.dart';
-import '../services/cloud_db.dart';
-import '../services/cloud_config.dart';
+import '../services/rz_sync.dart';
+import '../services/rz_status.dart';
+import '../services/rz_node_db.dart';
+import '../services/rz_paths.dart';
 import '../../providers/settings_providers.dart';
 import 'auth_repository.dart' show AppLatency;
 
@@ -65,7 +65,7 @@ class ChatRepositoryImpl implements ChatRepository {
   ChatRepositoryImpl(this._ref);
 
   bool get _demo => true; // local reactive store is the render source;
-  // CloudSync mirrors chats to the REAL Firebase RTDB.
+  // RzSync mirrors chats to the REAL Firebase RTDB.
   String get _meId => DemoData.I.currentUserId;
 
   /// ALL conversations are REAL now (no bot theatre anywhere).
@@ -104,8 +104,8 @@ class ChatRepositoryImpl implements ChatRepository {
     final id = 'dm_${ids.first}_${ids[1]}';
     final c = Conversation(id: id, participantIds: [userId]);
     if (_demo) DemoData.I.conversations.insert(0, c);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudSync.I.ensureDirectChatCreate(userId));
+    if (RzSync.I.attached) {
+      _cloudF(RzSync.I.ensureDirectChatCreate(userId));
     }
     return id;
   }
@@ -147,8 +147,8 @@ class ChatRepositoryImpl implements ChatRepository {
       DemoData.I.conversations[i] = c.copyWith(participantIds: remaining);
     }
     // REAL: leave on the network too.
-    if (CloudSync.I.attached) {
-      _cloudF(CloudSync.I.leaveChat(convId, c.participantIds));
+    if (RzSync.I.attached) {
+      _cloudF(RzSync.I.leaveChat(convId, c.participantIds));
     }
   }
 
@@ -202,7 +202,7 @@ class ChatRepositoryImpl implements ChatRepository {
     );
     _replace(c.copyWith(messages: [...c.messages, msg]));
     // REAL: deliver to every member via the cloud (media uploads first).
-    if (CloudSync.I.attached) {
+    if (RzSync.I.attached) {
       final members = {...c.participantIds, _meId}.toList();
       _cloudF(() async {
         var m = msg;
@@ -210,8 +210,8 @@ class ChatRepositoryImpl implements ChatRepository {
             m.media!.startsWith('/') &&
             (m.type == MessageType.image || m.type == MessageType.video)) {
           final up = m.type == MessageType.video
-              ? await CloudSync.I.uploadVideoFile(m.media!)
-              : await CloudSync.I.uploadImageFile(m.media!);
+              ? await RzSync.I.uploadVideoFile(m.media!)
+              : await RzSync.I.uploadImageFile(m.media!);
           if (up != null) m = m.copyWith(media: up);
           final c2 = _conv(convId);
           final list = [...c2.messages];
@@ -221,7 +221,7 @@ class ChatRepositoryImpl implements ChatRepository {
             _replace(c2.copyWith(messages: list));
           }
         }
-        await CloudSync.I.pushChatMessage(
+        await RzSync.I.pushChatMessage(
             chatId: convId, members: members, m: m);
       }());
     }
@@ -297,8 +297,8 @@ class ChatRepositoryImpl implements ChatRepository {
     msgs[i] = m.copyWith(reactions: reactions);
     _replace(c.copyWith(messages: msgs));
     _bump(convId);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudSync.I.pushChatReactions(convId, messageId, reactions));
+    if (RzSync.I.attached) {
+      _cloudF(RzSync.I.pushChatReactions(convId, messageId, reactions));
     }
   }
 
@@ -343,7 +343,7 @@ class ChatRepositoryImpl implements ChatRepository {
           .toList(),
     ));
     _bump(convId);
-    if (CloudSync.I.attached) _cloudF(CloudSync.I.markChatRead(convId));
+    if (RzSync.I.attached) _cloudF(RzSync.I.markChatRead(convId));
   }
 
   @override
@@ -370,10 +370,10 @@ class ChatRepositoryImpl implements ChatRepository {
           .toList(),
     ));
     _bump(convId);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudDb.instance.patch({
-        '${CloudConfig.nChats}/$convId/msgs/$messageId/text': text,
-        '${CloudConfig.nChats}/$convId/msgs/$messageId/editedText': text,
+    if (RzSync.I.attached) {
+      _cloudF(RzNodeDB.I.patch({
+        '${RzDbPaths.nChats}/$convId/msgs/$messageId/text': text,
+        '${RzDbPaths.nChats}/$convId/msgs/$messageId/editedText': text,
       }));
     }
   }
@@ -385,9 +385,9 @@ class ChatRepositoryImpl implements ChatRepository {
     _replace(c.copyWith(
         messages: c.messages.where((m) => m.id != messageId).toList()));
     _bump(convId);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudDb.instance
-          .remove('${CloudConfig.nChats}/$convId/msgs/$messageId'));
+    if (RzSync.I.attached) {
+      _cloudF(RzNodeDB.I
+          .remove('${RzDbPaths.nChats}/$convId/msgs/$messageId'));
     }
   }
 
@@ -406,9 +406,9 @@ class ChatRepositoryImpl implements ChatRepository {
     if (!_demo) return;
     _replace(_conv(convId).copyWith(muted: muted));
     _bump(convId);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudDb.instance
-          .put('${CloudConfig.nChats}/$convId/meta/mutedBy/$_meId', muted ? true : null));
+    if (RzSync.I.attached) {
+      _cloudF(RzNodeDB.I
+          .put('${RzDbPaths.nChats}/$convId/meta/mutedBy/$_meId', muted ? true : null));
     }
   }
 
@@ -417,9 +417,9 @@ class ChatRepositoryImpl implements ChatRepository {
     if (!_demo) return;
     _replace(_conv(convId).copyWith(archived: archived));
     _bump(convId);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudDb.instance
-          .put('${CloudConfig.nChats}/$convId/meta/archivedBy/$_meId', archived ? true : null));
+    if (RzSync.I.attached) {
+      _cloudF(RzNodeDB.I
+          .put('${RzDbPaths.nChats}/$convId/meta/archivedBy/$_meId', archived ? true : null));
     }
   }
 
@@ -438,9 +438,9 @@ class ChatRepositoryImpl implements ChatRepository {
       _replace(c.copyWith(adminIds: [...c.adminIds, userId]));
     }
     _bump(convId);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudDb.instance
-          .put('${CloudConfig.nChats}/$convId/meta/admins/$userId', true));
+    if (RzSync.I.attached) {
+      _cloudF(RzNodeDB.I
+          .put('${RzDbPaths.nChats}/$convId/meta/admins/$userId', true));
     }
   }
 
@@ -455,10 +455,10 @@ class ChatRepositoryImpl implements ChatRepository {
     ));
     _bump(convId);
     // REAL: the member loses the room on their device too.
-    if (CloudSync.I.attached) {
-      _cloudF(CloudDb.instance.patch({
-        '${CloudConfig.nChats}/$convId/meta/members/$userId': null,
-        '${CloudConfig.nUserChats}/$userId/$convId': null,
+    if (RzSync.I.attached) {
+      _cloudF(RzNodeDB.I.patch({
+        '${RzDbPaths.nChats}/$convId/meta/members/$userId': null,
+        '${RzDbPaths.nUserChats}/$userId/$convId': null,
       }));
     }
   }
@@ -510,9 +510,9 @@ class ChatRepositoryImpl implements ChatRepository {
     if (!_demo) return;
     _replace(_conv(convId).copyWith(theme: theme));
     _bump(convId);
-    if (CloudSync.I.attached) {
-      _cloudF(CloudDb.instance
-          .put('${CloudConfig.nChats}/$convId/meta/theme', theme));
+    if (RzSync.I.attached) {
+      _cloudF(RzNodeDB.I
+          .put('${RzDbPaths.nChats}/$convId/meta/theme', theme));
     }
   }
 
@@ -523,7 +523,7 @@ class ChatRepositoryImpl implements ChatRepository {
     final c = Conversation(
       id: isGroup
           ? 'grp_${DateTime.now().millisecondsSinceEpoch.toString()}'
-          : CloudSync.I.dmIdFor(members.where((m) => m != _meId).first),
+          : RzSync.I.dmIdFor(members.where((m) => m != _meId).first),
       participantIds: participants,
       isGroup: isGroup,
       groupName: groupName,
@@ -532,7 +532,7 @@ class ChatRepositoryImpl implements ChatRepository {
     );
     if (_demo) DemoData.I.conversations.insert(0, c);
     // REAL room on the network — every member gets it instantly.
-    if (CloudSync.I.attached) {
+    if (RzSync.I.attached) {
       final meta = <String, dynamic>{
         'type': isGroup ? 'group' : 'dm',
         'members': {for (final m in members) m: true},
@@ -544,18 +544,18 @@ class ChatRepositoryImpl implements ChatRepository {
       if (groupAvatar.isNotEmpty) meta['photo'] = groupAvatar;
       _cloudF(() async {
         if (groupAvatar.startsWith('/')) {
-          final up = await CloudSync.I.uploadImageFile(groupAvatar);
+          final up = await RzSync.I.uploadImageFile(groupAvatar);
           if (up != null) meta['photo'] = up;
         }
         final idx = <String, dynamic>{
-          '${CloudConfig.nChats}/${c.id}/meta': meta,
+          '${RzDbPaths.nChats}/${c.id}/meta': meta,
         };
         for (final m in members) {
-          idx['${CloudConfig.nUserChats}/$m/${c.id}'] = {
+          idx['${RzDbPaths.nUserChats}/$m/${c.id}'] = {
             'lastTs': DateTime.now().millisecondsSinceEpoch
           };
         }
-        await CloudDb.instance.patch(idx);
+        await RzNodeDB.I.patch(idx);
       }());
     }
     return c;
@@ -573,7 +573,7 @@ class ChatRepositoryImpl implements ChatRepository {
     ));
     _bump(convId);
     // REAL group settings sync (name / photo / members).
-    if (CloudSync.I.attached) {
+    if (RzSync.I.attached) {
       final meta = <String, dynamic>{};
       if (groupName != null) meta['name'] = groupName;
       if (participantIds != null) {
@@ -582,7 +582,7 @@ class ChatRepositoryImpl implements ChatRepository {
       }
       _cloudF(() async {
         if (groupAvatar != null && groupAvatar.startsWith('/')) {
-          final up = await CloudSync.I.uploadImageFile(groupAvatar);
+          final up = await RzSync.I.uploadImageFile(groupAvatar);
           if (up != null) {
             meta['photo'] = up;
             final c2 = _conv(convId);
@@ -590,7 +590,7 @@ class ChatRepositoryImpl implements ChatRepository {
           }
         }
         if (meta.isNotEmpty) {
-          await CloudSync.I.pushChatMeta(convId, meta);
+          await RzSync.I.pushChatMeta(convId, meta);
         }
       }());
     }

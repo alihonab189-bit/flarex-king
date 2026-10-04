@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../core/theme/app_colors.dart';
+import '../data/services/rz_chunk_vault.dart';
 
 /// Robust fullscreen-style video player for reels, stories, posts and chat.
 /// - file:// paths (user recordings/picks) AND https URLs
@@ -45,7 +46,12 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
   void Function()? _listener; // removed on dispose/recreate (no leaks)
 
   bool get _isFile =>
-      widget.src.startsWith('/') || widget.src.startsWith('file://');
+      widget.src.startsWith('/') ||
+      widget.src.startsWith('file://') ||
+      widget.src.startsWith('vault://');
+
+  static bool _isFileSrc(String src) =>
+      src.startsWith('/') || src.startsWith('file://');
 
   @override
   void initState() {
@@ -77,11 +83,43 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
       _error = '';
       _ready = false;
     });
+    // ── Guard 0: vault:// manifests — reassemble chunks from the 3GB
+    // FLAREX vault into a playable cache file first.
+    if (widget.src.startsWith('vault://')) {
+      _createFromVault();
+      return;
+    }
+    _buildController(widget.src);
+  }
+
+  Future<void> _createFromVault() async {
+    final manifestId = widget.src.substring('vault://'.length);
+    try {
+      final path = await RzChunkVault.I.resolveToFile(manifestId);
+      if (!mounted) return;
+      if (path == null) {
+        setState(() {
+          _failed = true;
+          _error =
+              'Media chunks are not on this device yet — link with the owner on FLAREX NET to pull them';
+        });
+        return;
+      }
+      _buildController(path);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _failed = true;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  void _buildController(String src) {
     // ── Guard 1: local media that vanished (cache clean, restore, etc.) ──
-    if (_isFile) {
-      final p = widget.src.startsWith('file://')
-          ? Uri.parse(widget.src).toFilePath()
-          : widget.src;
+    if (_isFileSrc(src)) {
+      final p = src.startsWith('file://') ? Uri.parse(src).toFilePath() : src;
       if (!File(p).existsSync()) {
         setState(() {
           _failed = true;
@@ -93,7 +131,7 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
       _ctl = VideoPlayerController.file(File(p));
     } else {
       _ctl?.dispose();
-      _ctl = VideoPlayerController.networkUrl(Uri.parse(widget.src));
+      _ctl = VideoPlayerController.networkUrl(Uri.parse(src));
     }
     final ctl = _ctl!;
     ctl.setLooping(widget.loop);

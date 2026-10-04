@@ -14,34 +14,42 @@ import '../../models/user_model.dart';
 import '../demo/demo_data.dart';
 import '../demo/demo_social.dart'
     show AudioRoom, Fundraiser, MarketItem, RzEvent;
-import 'cloud_auth.dart';
-import 'cloud_config.dart';
-import 'cloud_db.dart';
-import 'firebase_service.dart';
+import 'rz_chunk_vault.dart';
+import 'rz_mesh.dart';
+import 'rz_node_db.dart';
+import 'rz_paths.dart';
+import 'rz_router.dart';
+import 'rz_status.dart';
+import 'rz_vault.dart' show dbgCloud;
 
-/// FLAREX KING — REALTIME SYNC ENGINE.
+/// FLAREX NET — REALTIME SYNC ENGINE (v4, zero cloud).
 ///
 /// One job: keep the on-device reactive store (DemoData) in perfect sync
-/// with the REAL Firebase Realtime Database.
+/// with [RzNodeDB] — the app's own database — and with every peer on the
+/// mesh through [RzMesh].
 ///
-///  PULL  — SSE listeners stream remote changes into DemoData so EVERY
-///          screen (feeds, reels, stories, chats, notifications, profiles)
-///          renders live cloud data with zero per-screen plumbing.
-///  PUSH  — repositories call the push* helpers after local mutations so
-///          every action is persisted for all other users instantly.
-class CloudSync {
-  CloudSync._();
-  static final CloudSync I = CloudSync._();
+///  PULL  — DB path listeners fire the moment anything changes locally or
+///          arrives from a peer, so EVERY screen renders live data with
+///          zero per-screen plumbing.
+///  PUSH  — repositories call the push* helpers after local mutations; the
+///          write lands in the device database instantly and chat/call/like
+///          envelopes are routed to their 17-digit destinations over the
+///          mesh (direct → relay → queued outbox).
+class RzSync {
+  RzSync._();
+  static final RzSync I = RzSync._();
 
   String? _uid;
-  final List<RtdbSubscription> _subs = [];
+  final List<RzDbSub> _subs = [];
   Timer? _flushTimer;
+  Timer? _expireTimer;
 
   /// Set by providers at startup — bumps riverpod lookups after merges.
   static void Function()? onDatasetChanged;
 
   String? get uid => _uid;
   bool get attached => _uid != null;
+  bool get meshReady => RzMesh.I.started;
 
   // ────────────────────────────────────────────────────────── ATTACH ──
   Future<void> attach(String uid) async {
@@ -49,43 +57,61 @@ class CloudSync {
     await detach();
     _uid = uid;
 
-    _sub(CloudConfig.nUsers, () => _mergeUsers());
-    _sub(CloudConfig.nPosts, () => _mergePosts(),
-        q: {'orderBy': '"createdAt"', 'limitToLast': '300'});
-    _sub('${CloudConfig.nStories}', () => _mergeStories());
-    _sub('${CloudConfig.nUserChats}/$uid', () => _mergeChatIndex());
-    _sub('${CloudConfig.nNotifications}/$uid', () => _mergeNotifications());
-    _sub(CloudConfig.nLives, () => _mergeLives());
-    _sub('${CloudConfig.nFollows}', () => _mergeFollows());
-    _sub(CloudConfig.nPresence, () => _mergePresence());
-    _sub('${CloudConfig.nSaves}/$uid', () => _mergeSaves());
-    // Social ecosystem — marketplace, events & fundraisers, audio rooms.
-    _sub(CloudConfig.nMarket, () => _mergeMarket());
-    _sub(CloudConfig.nEvents, () => _mergeEvents());
-    _sub(CloudConfig.nRooms, () => _mergeRooms());
+    _sub(RzDbPaths.nUsers, _mergeUsers);
+    _sub(RzDbPaths.nPosts, _mergePosts);
+    _sub(RzDbPaths.nStories, _mergeStories);
+    _sub('${RzDbPaths.nUserChats}/$uid', _mergeChatIndex);
+    _sub('${RzDbPaths.nNotifications}/$uid', _mergeNotifications);
+    _sub(RzDbPaths.nLives, _mergeLives);
+    _sub(RzDbPaths.nFollows, _mergeFollows);
+    _sub(RzDbPaths.nPresence, _mergePresence);
+    _sub('${RzDbPaths.nSaves}/$uid', _mergeSaves);
+    _sub(RzDbPaths.nMarket, _mergeMarket);
+    _sub(RzDbPaths.nEvents, _mergeEvents);
+    _sub(RzDbPaths.nRooms, _mergeRooms);
 
-    // Ensure my profile node exists (fresh logins on new devices).
-    final meNode =
-        await _safeGet('${CloudConfig.nUsers}/$uid') as Map<String, dynamic>?;
+    // Ensure my profile node exists.
+    final meNode = RzNodeDB.I.peek('${RzDbPaths.nUsers}/$uid');
     if (meNode == null) {
       final local = DemoData.I.userById(uid);
-      await CloudDb.instance.put('${CloudConfig.nUsers}/$uid', {
+      await RzNodeDB.I.put('${RzDbPaths.nUsers}/$uid', {
         'uid': uid,
         'username': local.username,
         'name': local.name,
         'bio': local.bio,
         'avatar': local.avatar,
-        'email': CloudAuth.instance.email ?? local.email,
+        'email': '',
         'accountType': local.accountType.name,
         'isPrivate': local.isPrivate,
         'followers': 0,
         'following': 0,
         'postsCount': 0,
+        'nodeId': uid,
         'createdAt': DateTime.now().millisecondsSinceEpoch,
       });
     }
-    FirebaseService.instance.startPresence(uid);
-    dbgCloud('engine attached to $uid');
+
+    // Boot the mesh with my real identity.
+    final me = DemoData.I.userById(uid);
+    await RzMesh.I.start(
+      nodeId: uid,
+      name: me.name,
+      handle: me.username,
+    );
+    RzMesh.wireDelivery(_deliver);
+    RzNodeDB.wireVaultPublisher(_vaultPublish);
+    RzNodeDB.wireVaultFetcher(_vaultFetch);
+    RzMesh.wireChunkStore(
+      store: RzChunkVault.I.storeChunkRaw,
+      has: RzChunkVault.I.hasChunk,
+      file: RzChunkVault.I.chunkFile,
+    );
+
+    RzStatus.I.startPresence(uid);
+    _expireTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _expireStale();
+    });
+    dbgCloud('engine attached to $uid (FLAREX NET)');
   }
 
   Future<void> detach() async {
@@ -93,23 +119,21 @@ class CloudSync {
       s.cancel();
     }
     _subs.clear();
-    FirebaseService.instance.stopPresence();
+    _expireTimer?.cancel();
+    RzStatus.I.stopPresence();
     _uid = null;
   }
 
-  void _sub(String path, void Function() merge,
-      {Map<String, String>? q}) {
-    _subs.add(CloudDb.instance.listen(path, query: q, onSnapshot: (_) {
+  void _sub(String path, Future<void> Function() merge) {
+    _subs.add(RzNodeDB.I.listen(path, onSnapshot: (_) {
       unawaited(_guarded(merge));
     }));
   }
 
-  Future<void> _guarded(void Function() fn) async {
+  Future<void> _guarded(Future<void> Function() fn) async {
     try {
-      fn();
+      await fn();
       _notifyUi();
-    } on CloudDbLockedException {
-      FirebaseService.instance.degradeToOffline();
     } catch (e) {
       dbgCloud('merge error: $e');
     }
@@ -122,12 +146,9 @@ class CloudSync {
     });
   }
 
-  Future<dynamic> _safeGet(String path, {Map<String, String>? q}) async {
+  Future<dynamic> _safeGet(String path) async {
     try {
-      return await CloudDb.instance.get(path, q: q);
-    } on CloudDbLockedException {
-      FirebaseService.instance.degradeToOffline();
-      rethrow;
+      return RzNodeDB.I.peek(path);
     } catch (_) {
       return null;
     }
@@ -135,19 +156,19 @@ class CloudSync {
 
   // ────────────────────────────────────────────────────────── PULLS ──
   Future<void> _mergeUsers() async {
-    final v = await _safeGet(CloudConfig.nUsers);
+    final v = await _safeGet(RzDbPaths.nUsers);
     if (v is! Map) return;
     final d = DemoData.I;
-    final presence = await _safeGet(CloudConfig.nPresence);
+    final presence = await _safeGet(RzDbPaths.nPresence);
     v.forEach((key, raw) {
       if (raw is! Map) return;
+      if ('$key' == _uid) return; // my own node is authoritative locally
       final j = Map<String, dynamic>.from(raw as Map);
       j['id'] = key;
-      final remote = _userFromCloud(j);
+      final remote = _userFromDb(j);
       if (remote == null) return;
       final idx = d.users.indexWhere((u) => u.id == key);
       if (idx >= 0) {
-        // Keep device-local flags (isFollowing/isFavorite/isCloseFriend).
         final local = d.users[idx];
         d.users[idx] = remote.copyWith(
           isFollowing: local.isFollowing,
@@ -161,22 +182,23 @@ class CloudSync {
             isFollowing: d.followGraph[key]?.contains(d.currentUserId) ?? false));
       }
     });
-    // Purge legacy fake users that somehow persisted.
     d.users.removeWhere((u) => u.id.startsWith('u0') && u.id.length <= 3);
   }
 
-  bool _isOnline(dynamic presence, String uid) {
+  bool _isOnline(dynamic presence, String nodeId) {
     if (presence is! Map) return false;
-    final p = presence[uid];
+    final p = presence[nodeId];
     if (p is! Map) return false;
     final ts = (p['ts'] as num?)?.toInt() ?? 0;
-    return DateTime.now().millisecondsSinceEpoch - ts <
-        CloudConfig.onlineWindowMs;
+    // Real presence: heartbeat < 2 min old OR live mesh link right now.
+    final fresh =
+        DateTime.now().millisecondsSinceEpoch - ts < 120 * 1000;
+    final linked = RzMesh.I.peers[nodeId]?.linked ?? false;
+    return fresh || linked;
   }
 
   Future<void> _mergePosts() async {
-    final v = await _safeGet(CloudConfig.nPosts,
-        q: {'orderBy': '"createdAt"', 'limitToLast': '300'});
+    final v = await _safeGet(RzDbPaths.nPosts);
     if (v is! Map) return;
     final d = DemoData.I;
     v.forEach((id, raw) {
@@ -188,16 +210,17 @@ class CloudSync {
           ((DateTime.now().millisecondsSinceEpoch - ts) / 60000).round();
       final isReel = '${j['type'] ?? 'post'}' == 'reel';
       if (isReel) {
-        final reel = _reelFromCloud(j);
+        final reel = _reelFromDb(j);
         if (reel == null) return;
         final i = d.reels.indexWhere((r) => r.id == id);
         if (i >= 0) {
-          d.reels[i] = reel.copyWith(liked: d.reels[i].liked, saved: d.reels[i].saved);
+          d.reels[i] = reel.copyWith(
+              liked: d.reels[i].liked, saved: d.reels[i].saved);
         } else {
           d.reels.add(reel);
         }
       } else {
-        final post = _postFromCloud(j);
+        final post = _postFromDb(j);
         if (post == null) return;
         final i = d.posts.indexWhere((p) => p.id == id);
         if (i >= 0) {
@@ -210,17 +233,16 @@ class CloudSync {
         }
       }
     });
-    // Drop posts deleted remotely.
-    final remoteIds = v.keys.toSet();
-    d.posts.removeWhere((p) => _isCloudPost(p.id) && !remoteIds.contains(p.id));
-    d.reels.removeWhere((r) => _isCloudPost(r.id) && !remoteIds.contains(r.id));
+    final ids = v.keys.toSet();
+    d.posts.removeWhere((p) => _isNetPost(p.id) && !ids.contains(p.id));
+    d.reels.removeWhere((r) => _isNetPost(r.id) && !ids.contains(r.id));
   }
 
-  bool _isCloudPost(String id) =>
+  bool _isNetPost(String id) =>
       id.startsWith('p_') || id.startsWith('r_') || id.startsWith('pst_');
 
   Future<void> _mergeStories() async {
-    final v = await _safeGet(CloudConfig.nStories);
+    final v = await _safeGet(RzDbPaths.nStories);
     if (v is! Map) return;
     final d = DemoData.I;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -235,9 +257,7 @@ class CloudSync {
         final ts = (j['ts'] as num?)?.toInt() ?? 0;
         if (ts < cutoff) return; // 24 h expiry — REAL stories only
         final seenBy = (j['seenBy'] as Map?) ?? {};
-        final viewers = <String>[
-          for (final k in seenBy.keys) '$k'
-        ];
+        final viewers = <String>[for (final k in seenBy.keys) '$k'];
         items.add(StoryItem(
           id: '$sid',
           type: '${j['kind'] ?? 'photo'}' == 'text'
@@ -265,9 +285,7 @@ class CloudSync {
         ));
       }
     });
-    // Keep MY archived/highlighted stories local; replace live groups.
-    final mine =
-        d.stories.where((g) => g.userId == d.currentUserId).toList();
+    final mine = d.stories.where((g) => g.userId == d.currentUserId).toList();
     d.stories
       ..clear()
       ..addAll(groups);
@@ -287,23 +305,20 @@ class CloudSync {
   }
 
   Future<void> _mergeChatIndex() async {
-    final v = await _safeGet('${CloudConfig.nUserChats}/$_uid');
+    final v = await _safeGet('${RzDbPaths.nUserChats}/$_uid');
     if (v is! Map) return;
     final d = DemoData.I;
     for (final chatId in v.keys) {
       await _pullChat('$chatId');
     }
-    // Remove cloud chats deleted remotely.
-    d.conversations.removeWhere((c) =>
-        c.id.startsWith('ch_') && !v.keys.contains(c.id));
+    d.conversations.removeWhere(
+        (c) => c.id.startsWith('ch_') && !v.keys.contains(c.id));
   }
 
   Future<void> _pullChat(String chatId) async {
-    final meta =
-        await _safeGet('${CloudConfig.nChats}/$chatId/meta') as Map?;
+    final meta = await _safeGet('${RzDbPaths.nChats}/$chatId/meta') as Map?;
     if (meta == null) return;
-    final msgs =
-        await _safeGet('${CloudConfig.nChats}/$chatId/msgs') as Map?;
+    final msgs = await _safeGet('${RzDbPaths.nChats}/$chatId/msgs') as Map?;
     final members = <String>[
       ...((meta['members'] as Map?)?.keys.map((e) => '$e') ?? const [])
     ];
@@ -313,8 +328,8 @@ class CloudSync {
     final sorted = msgs == null
         ? <MapEntry<String, dynamic>>[]
         : (msgs as Map).entries.toList()
-      ..sort((a, b) => ((a.value['ts'] as num?) ?? 0)
-          .compareTo((b.value['ts'] as num?) ?? 0));
+          ..sort((a, b) => ((a.value['ts'] as num?) ?? 0)
+              .compareTo((b.value['ts'] as num?) ?? 0));
     for (final e in sorted) {
       final j = Map<String, dynamic>.from(e.value as Map);
       list.add(Message(
@@ -324,8 +339,8 @@ class CloudSync {
         text: j['text'] as String? ?? '',
         media: j['media'] as String?,
         voiceSecs: (j['voiceSecs'] as num?)?.toInt() ?? 0,
-        minutesAgo: ((now - ((j['ts'] as num?)?.toInt() ?? now)) / 60000)
-            .round(),
+        minutesAgo:
+            ((now - ((j['ts'] as num?)?.toInt() ?? now)) / 60000).round(),
         status: MessageStatus.read,
         reactions: (j['reactions'] as List?)?.cast<String>() ?? const [],
         replyToId: j['replyToId'] as String?,
@@ -351,7 +366,6 @@ class CloudSync {
     );
     final i = d.conversations.indexWhere((c) => c.id == chatId);
     if (i >= 0) {
-      // Preserve per-device flags.
       final old = d.conversations[i];
       d.conversations[i] = conv.copyWith(
           pinned: conv.pinned || old.pinned,
@@ -383,7 +397,7 @@ class CloudSync {
       };
 
   Future<void> _mergeNotifications() async {
-    final v = await _safeGet('${CloudConfig.nNotifications}/$_uid');
+    final v = await _safeGet('${RzDbPaths.nNotifications}/$_uid');
     if (v is! Map) return;
     final d = DemoData.I;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -400,13 +414,12 @@ class CloudSync {
         targetId: j['targetId'] as String?,
         targetPreview: j['preview'] as String?,
         text: j['text'] as String?,
-        minutesAgo: ((now - ((j['ts'] as num?)?.toInt() ?? now)) / 60000)
-            .round(),
+        minutesAgo:
+            ((now - ((j['ts'] as num?)?.toInt() ?? now)) / 60000).round(),
         read: (j['read'] as bool?) ?? false,
       ));
     });
     list.sort((a, b) => a.minutesAgo.compareTo(b.minutesAgo));
-    // Merge: cloud notifications + local-only ones (offline actions).
     final locals =
         d.notifications.where((n) => n.id.startsWith('n_')).toList();
     d.notifications
@@ -415,7 +428,7 @@ class CloudSync {
   }
 
   Future<void> _mergeLives() async {
-    final v = await _safeGet(CloudConfig.nLives);
+    final v = await _safeGet(RzDbPaths.nLives);
     if (v is! Map) return;
     final d = DemoData.I;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -443,7 +456,7 @@ class CloudSync {
   }
 
   Future<void> _mergeFollows() async {
-    final v = await _safeGet(CloudConfig.nFollows);
+    final v = await _safeGet(RzDbPaths.nFollows);
     if (v is! Map) return;
     final d = DemoData.I;
     d.followGraph.clear();
@@ -451,14 +464,11 @@ class CloudSync {
       if (followers is! Map) return;
       d.followGraph[target] = followers.keys.map((e) => '$e').toSet();
     });
-    // My following flags → isFollowing on users.
     final mine = d.followingIds(d.currentUserId);
     d.users = d.users
-        .map((u) =>
-            u.copyWith(isFollowing: mine.contains(u.id)))
+        .map((u) => u.copyWith(isFollowing: mine.contains(u.id)))
         .toList();
-    // Follow requests TO me.
-    final reqs = await _safeGet('${CloudConfig.nFollowRequests}/$_uid');
+    final reqs = await _safeGet('${RzDbPaths.nFollowRequests}/$_uid');
     d.followRequests
       ..clear();
     if (reqs is Map) {
@@ -471,7 +481,7 @@ class CloudSync {
   Future<void> _mergePresence() => _mergeUsers();
 
   Future<void> _mergeSaves() async {
-    final v = await _safeGet('${CloudConfig.nSaves}/$_uid');
+    final v = await _safeGet('${RzDbPaths.nSaves}/$_uid');
     if (v is! Map) return;
     final d = DemoData.I;
     d.savedCollections.clear();
@@ -483,380 +493,8 @@ class CloudSync {
     });
   }
 
-  // ─────────────────────────────────────────────────────────── PUSH ──
-  Future<void> pushProfile(RzUser u) => CloudDb.instance.patch({
-        '${CloudConfig.nUsers}/${u.id}': {
-          'uid': u.id,
-          'username': u.username,
-          'name': u.name,
-          'bio': u.bio,
-          'avatar': u.avatar,
-          'email': u.email,
-          'phone': u.phone,
-          'links': u.links,
-          'pronouns': u.pronouns,
-          'category': u.category,
-          'accountType': u.accountType.name,
-          'isPrivate': u.isPrivate,
-          'verified': u.verified,
-        },
-        '${CloudConfig.nUsernames}/${u.username.toLowerCase()}': u.id,
-      });
-
-  Future<bool> claimUsername(String lc, String uid) async {
-    final existing = await _safeGet('${CloudConfig.nUsernames}/$lc');
-    if (existing != null && '$existing' != uid) return false;
-    return CloudDb.instance
-        .put('${CloudConfig.nUsernames}/$lc', uid, timeout: const Duration(seconds: 8));
-  }
-
-  Future<void> pushPost(Post p, {bool isReel = false}) {
-    final node = '${CloudConfig.nPosts}/${p.id}';
-    return CloudDb.instance.patch({
-      node: {
-        'id': p.id,
-        'author': p.userId,
-        'type': isReel ? 'reel' : 'post',
-        'caption': p.caption,
-        'hashtags': p.hashtags,
-        'mentions': p.mentions,
-        'location': p.location,
-        'music': p.music,
-        'media': p.media.map((m) => {'type': m.type, 'src': m.src, 'aspect': m.aspect}).toList(),
-        'likeCount': p.likes,
-        'commentCount': p.comments,
-        'shareCount': p.shares,
-        'saveCount': p.saves,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
-        'commentsDisabled': p.commentsDisabled,
-        'hideLikeCount': p.hideLikeCount,
-        'allowRemix': p.allowRemix,
-      },
-    });
-  }
-
-  Future<void> bumpPostsCount(String uid, int delta) async {
-    final v = await _safeGet('${CloudConfig.nUsers}/$uid/postsCount');
-    final cur = (v is num) ? v.toInt() : 0;
-    await CloudDb.instance
-        .put('${CloudConfig.nUsers}/$uid/postsCount', cur + delta.clamp(-1000000, 1000000) < 0 ? 0 : cur + delta);
-  }
-
-  Future<void> deletePost(String postId) => CloudDb.instance.remove(
-      '${CloudConfig.nPosts}/$postId',
-      timeout: const Duration(seconds: 8));
-
-  /// REAL like: flip flag + rewrite count + notify the author.
-  Future<void> pushLike({
-    required String postId,
-    required String authorUid,
-    required bool liked,
-    required int newCount,
-    required String myName,
-  }) =>
-      CloudDb.instance.patch({
-        '${CloudConfig.nPostLikes}/$postId/${_uid}': liked ? true : null,
-        '${CloudConfig.nPosts}/$postId/likeCount': newCount,
-        if (liked && authorUid != _uid)
-          '${CloudConfig.nNotifications}/$authorUid/cn_${DateTime.now().millisecondsSinceEpoch}_${_uid?.substring(0, 4) ?? 'me'}':
-              {
-                'type': 'like',
-                'from': _uid,
-                'fromName': myName,
-                'targetId': postId,
-                'ts': DateTime.now().millisecondsSinceEpoch,
-                'read': false,
-              },
-      }..removeWhere((k, v) => v == null));
-
-  Future<void> pushComment({
-    required String postId,
-    required String authorUid,
-    required Comment c,
-    required int newCount,
-    required String myName,
-  }) =>
-      CloudDb.instance.patch({
-        '${CloudConfig.nComments}/$postId/${c.id}': {
-          'uid': c.userId,
-          'text': c.text,
-          'image': c.image,
-          'parentId': c.parentId,
-          'ts': DateTime.now().millisecondsSinceEpoch,
-          'likes': c.likes,
-        },
-        '${CloudConfig.nPosts}/$postId/commentCount': newCount,
-        if (authorUid != _uid)
-          '${CloudConfig.nNotifications}/$authorUid/cn_${DateTime.now().millisecondsSinceEpoch}_${_uid?.substring(0, 4) ?? 'me'}':
-              {
-                'type': 'comment',
-                'from': _uid,
-                'fromName': myName,
-                'targetId': postId,
-                'preview': c.text.length > 60 ? c.text.substring(0, 60) : c.text,
-                'ts': DateTime.now().millisecondsSinceEpoch,
-                'read': false,
-              },
-      }..removeWhere((k, v) => v == null));
-
-  /// REAL comments pull for a post (on-demand, fresh).
-  Future<List<Comment>> pullComments(String postId) async {
-    final v = await _safeGet('${CloudConfig.nComments}/$postId') as Map?;
-    if (v == null) return [];
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final list = <Comment>[];
-    v.forEach((id, raw) {
-      if (raw is! Map) return;
-      final j = Map<String, dynamic>.from(raw as Map);
-      list.add(Comment(
-        id: '$id',
-        userId: '${j['uid'] ?? ''}',
-        text: j['text'] as String? ?? '',
-        likes: (j['likes'] as num?)?.toInt() ?? 0,
-        minutesAgo: ((now - ((j['ts'] as num?)?.toInt() ?? now)) / 60000).round(),
-        parentId: j['parentId'] as String?,
-        image: j['image'] as String?,
-      ));
-    });
-    list.sort((a, b) => a.minutesAgo.compareTo(b.minutesAgo));
-    return list;
-  }
-
-  /// REAL follow / unfollow — mutual multi-path write + counts + notify.
-  Future<void> pushFollow({
-    required String target,
-    required bool follow,
-    required String myName,
-  }) async {
-    final myCounts = await _readCounts(_uid!);
-    final targetCounts = await _readCounts(target);
-    final meNode = <String, dynamic>{
-      '${CloudConfig.nFollows}/$target/followers/${_uid}': follow ? true : null,
-      '${CloudConfig.nFollows}/$_uid/following/$target': follow ? true : null,
-      '${CloudConfig.nUsers}/$target/followers':
-          (targetCounts.$1 + (follow ? 1 : -1)).clamp(0, 1 << 30),
-      '${CloudConfig.nUsers}/$_uid/following':
-          (myCounts.$2 + (follow ? 1 : -1)).clamp(0, 1 << 30),
-    }..removeWhere((k, v) => v == null);
-    if (follow) {
-      meNode['${CloudConfig.nNotifications}/$target/cn_f_${DateTime.now().millisecondsSinceEpoch}'] = {
-        'type': 'follow',
-        'from': _uid,
-        'fromName': myName,
-        'ts': DateTime.now().millisecondsSinceEpoch,
-        'read': false,
-      };
-    }
-    await CloudDb.instance.patch(meNode);
-  }
-
-  Future<(int, int)> _readCounts(String uid) async {
-    final v = await _safeGet('${CloudConfig.nUsers}/$uid') as Map?;
-    return (
-      (v?['followers'] as num?)?.toInt() ?? 0,
-      (v?['following'] as num?)?.toInt() ?? 0
-    );
-  }
-
-  Future<void> pushFollowRequest(String target) => CloudDb.instance.patch({
-        '${CloudConfig.nFollowRequests}/$target/${_uid}': {
-          'from': _uid,
-          'ts': DateTime.now().millisecondsSinceEpoch,
-        }
-      });
-
-  Future<void> pushStory({
-    required String ownerId,
-    required String storyId,
-    required String? media,
-    String? text,
-    String? color,
-    String? music,
-  }) =>
-      CloudDb.instance.patch({
-        '${CloudConfig.nStories}/$ownerId/$storyId': {
-          'kind': text != null && text.isNotEmpty ? 'text' : 'photo',
-          'media': media,
-          'text': text,
-          'color': color,
-          'music': music,
-          'ts': DateTime.now().millisecondsSinceEpoch,
-          'views': 0,
-        }
-      });
-
-  Future<void> pushStorySeen(String ownerId, String storyId) =>
-      CloudDb.instance.patch({
-        '${CloudConfig.nStories}/$ownerId/$storyId/seenBy/$_uid': true,
-      });
-
-  // ── CHATS ─────────────────────────────────────────────────────────────
-  String newChatId() => 'ch_${DateTime.now().millisecondsSinceEpoch.toString()}${(_uid ?? 'me').substring(0, 4)}';
-
-  /// Deterministic dm id — BOTH devices compute the same id offline.
-  String dmIdFor(String peerUid) {
-    final ids = [_uid ?? '', peerUid]..sort();
-    return 'dm_${ids.first}_${ids[1]}';
-  }
-
-  /// Create/refresh the deterministic dm node in the background.
-  Future<void> ensureDirectChatCreate(String peerUid) async {
-    final chatId = dmIdFor(peerUid);
-    final meta = await _safeGet('${CloudConfig.nChats}/$chatId/meta') as Map?;
-    if (meta != null) return; // already exists
-    final now = DateTime.now().millisecondsSinceEpoch;
-    await CloudDb.instance.patch({
-      '${CloudConfig.nChats}/$chatId/meta': {
-        'type': 'dm',
-        'members': {_uid: true, peerUid: true},
-        'owner': _uid,
-        'createdAt': now,
-      },
-      '${CloudConfig.nUserChats}/$_uid/$chatId': {'lastTs': now},
-      '${CloudConfig.nUserChats}/$peerUid/$chatId': {'lastTs': now},
-    });
-  }
-
-  Future<void> pushChatMessage({
-    required String chatId,
-    required List<String> members,
-    required Message m,
-  }) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final idx = {
-      '${CloudConfig.nChats}/$chatId/msgs/${m.id}': {
-        'from': m.senderId,
-        'kind': _kindOf(m.type),
-        'text': m.text,
-        'media': m.media,
-        'voiceSecs': m.voiceSecs,
-        'replyToId': m.replyToId,
-        'ts': now,
-      },
-      '${CloudConfig.nChats}/$chatId/meta/lastMsg': m.text.isNotEmpty
-          ? (m.text.length > 80 ? m.text.substring(0, 80) : m.text)
-          : _mediaPreview(m),
-      '${CloudConfig.nChats}/$chatId/meta/lastTs': now,
-    };
-    for (final member in members) {
-      idx['${CloudConfig.nUserChats}/$member/$chatId'] = {'lastTs': now};
-    }
-    return CloudDb.instance.patch(idx);
-  }
-
-  String _mediaPreview(Message m) => switch (m.type) {
-        MessageType.image => '📷 Photo',
-        MessageType.video => '🎬 Video',
-        MessageType.voice => '🎙️ Voice message',
-        MessageType.share => '↩️ Shared post',
-        MessageType.call => '📞 Call',
-        _ => 'Message',
-      };
-
-  Future<void> pushChatMeta(String chatId, Map<String, dynamic> meta) =>
-      CloudDb.instance.patch(
-          meta.map((k, v) => MapEntry('${CloudConfig.nChats}/$chatId/meta/$k', v)));
-
-  /// Reactions replace the list client-side (v1 — small lists only).
-  Future<void> pushChatReactions(String chatId, String msgId, List<String> all) {
-    return CloudDb.instance.put(
-        '${CloudConfig.nChats}/$chatId/msgs/$msgId/reactions', all);
-  }
-
-  Future<void> markChatRead(String chatId) => CloudDb.instance.patch({
-        '${CloudConfig.nUserChats}/$_uid/$chatId/readTs':
-            DateTime.now().millisecondsSinceEpoch,
-      });
-
-  Future<void> leaveChat(String chatId, List<String> members) {
-    final idx = <String, dynamic>{
-      '${CloudConfig.nChats}/$chatId/meta/members/$_uid': null,
-      '${CloudConfig.nUserChats}/$_uid/$chatId': null,
-    };
-    return CloudDb.instance.patch(idx);
-  }
-
-  // ── LIVES ─────────────────────────────────────────────────────────────
-  Future<void> pushLiveStart({
-    required String title,
-    required String category,
-  }) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    await CloudDb.instance.patch({
-      '${CloudConfig.nLives}/$_uid': {
-        'id': 'live_$_uid',
-        'title': title,
-        'category': category,
-        'startedAt': now,
-        'viewers': 1,
-        'thumbnail': '',
-      }
-    });
-  }
-
-  Future<void> pushLiveEnd() async {
-    // Session gone + frames gone — no stale stream data left behind.
-    await CloudDb.instance.remove('${CloudConfig.nLives}/$_uid');
-    await CloudDb.instance
-        .remove('${CloudConfig.nLiveFrames}/live_$_uid');
-  }
-
-  Future<void> pushLiveViewers(String hostUid, int viewers) =>
-      CloudDb.instance.put('${CloudConfig.nLives}/$hostUid/viewers', viewers);
-
-  Future<void> pushLiveComment(String liveId, String text, String myName) =>
-      CloudDb.instance.put(
-          '${CloudConfig.nLiveComments}/$liveId/lc_${DateTime.now().millisecondsSinceEpoch}',
-          {'uid': _uid, 'name': myName, 'text': text, 'ts': DateTime.now().millisecondsSinceEpoch});
-
-  // ── SOCIAL ECOSYSTEM (market / events / rooms) ───────────────────────
-
-  /// Publish a marketplace listing to the network.
-  Future<void> pushMarketItem(Map<String, dynamic> j) =>
-      CloudDb.instance.put('${CloudConfig.nMarket}/${j['id']}', j);
-
-  /// Publish an event / fundraiser to the network.
-  Future<void> pushEvent(Map<String, dynamic> j) =>
-      CloudDb.instance.put('${CloudConfig.nEvents}/${j['id']}', j);
-
-  /// Publish an audio room session.
-  Future<void> pushRoom(Map<String, dynamic> j) =>
-      CloudDb.instance.put('${CloudConfig.nRooms}/${j['id']}', j);
-
-  /// End/close an audio room.
-  Future<void> pushRoomEnd(String roomId) =>
-      CloudDb.instance.remove('${CloudConfig.nRooms}/$roomId');
-
-  /// REAL room listener join/leave — atomic ±1 on the shared counter.
-  Future<void> pushRoomJoin(String roomId) => CloudDb.instance.patch({
-        '${CloudConfig.nRooms}/$roomId/listeners':
-            {'.sv': {'increment': 1}},
-      });
-
-  Future<void> pushRoomLeave(String roomId) => CloudDb.instance.patch({
-        '${CloudConfig.nRooms}/$roomId/listeners':
-            {'.sv': {'increment': -1}},
-      });
-
-  /// In-room chat — every listener sees every message.
-  Future<void> pushRoomComment(String roomId, String text, String name) =>
-      CloudDb.instance.put(
-          '${CloudConfig.nRoomThreads}/$roomId/c_${DateTime.now().millisecondsSinceEpoch}',
-          {'uid': _uid, 'name': name, 'text': text, 'ts': DateTime.now().millisecondsSinceEpoch});
-
-  /// Walkie-talkie voice segment (base64 AAC) — the room's real audio.
-  Future<void> pushRoomAudio(String roomId, String seq, String b64,
-          {String uid = ''}) =>
-      CloudDb.instance.put('${CloudConfig.nRoomAudio}/$roomId/$seq',
-          {'uid': uid.isEmpty ? _uid : uid, 'b64': b64, 'ts': DateTime.now().millisecondsSinceEpoch});
-
-  /// Live video frame (base64 JPEG) — host pushes, viewers render.
-  Future<void> pushLiveFrame(String liveId, String b64) =>
-      CloudDb.instance.put('${CloudConfig.nLiveFrames}/$liveId/f',
-          {'b64': b64, 'ts': DateTime.now().millisecondsSinceEpoch});
-
   Future<void> _mergeMarket() async {
-    final v = await _safeGet(CloudConfig.nMarket);
+    final v = await _safeGet(RzDbPaths.nMarket);
     if (v is! Map) return;
     final d = DemoData.I;
     final list = <MarketItem>[];
@@ -875,7 +513,7 @@ class CloudSync {
   }
 
   Future<void> _mergeEvents() async {
-    final v = await _safeGet(CloudConfig.nEvents);
+    final v = await _safeGet(RzDbPaths.nEvents);
     if (v is! Map) return;
     final d = DemoData.I;
     final events = <RzEvent>[];
@@ -901,7 +539,7 @@ class CloudSync {
   }
 
   Future<void> _mergeRooms() async {
-    final v = await _safeGet(CloudConfig.nRooms);
+    final v = await _safeGet(RzDbPaths.nRooms);
     if (v is! Map) return;
     final d = DemoData.I;
     final list = <AudioRoom>[];
@@ -917,18 +555,645 @@ class CloudSync {
       ..addAll(list.where((r) => r.live));
   }
 
+  // ─────────────────────────────────────────────────────────── PUSH ──
+  Future<void> pushProfile(RzUser u) {
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj',
+      'path': '${RzDbPaths.nUsers}/${u.id}',
+      'data': {
+        'uid': u.id,
+        'username': u.username,
+        'name': u.name,
+        'bio': u.bio,
+        'avatar': u.avatar,
+        'email': '',
+        'phone': u.phone,
+        'links': u.links,
+        'pronouns': u.pronouns,
+        'category': u.category,
+        'accountType': u.accountType.name,
+        'isPrivate': u.isPrivate,
+        'verified': u.verified,
+        'nodeId': u.id,
+        '_gossipTs': DateTime.now().millisecondsSinceEpoch,
+      },
+    });
+    return RzNodeDB.I.patch({
+      '${RzDbPaths.nUsers}/${u.id}': {
+        'uid': u.id,
+        'username': u.username,
+        'name': u.name,
+        'bio': u.bio,
+        'avatar': u.avatar,
+        'email': u.email,
+        'phone': u.phone,
+        'links': u.links,
+        'pronouns': u.pronouns,
+        'category': u.category,
+        'accountType': u.accountType.name,
+        'isPrivate': u.isPrivate,
+        'verified': u.verified,
+        'nodeId': u.id,
+      },
+      '${RzDbPaths.nUsernames}/${u.username.toLowerCase()}': u.id,
+    });
+  }
+
+  Future<bool> claimUsername(String lc, String uid) async {
+    final existing =
+        await _safeGet('${RzDbPaths.nUsernames}/$lc');
+    if (existing != null && '$existing' != uid) return false;
+    return RzNodeDB.I.put('${RzDbPaths.nUsernames}/$lc', uid);
+  }
+
+  Future<void> pushPost(Post p, {bool isReel = false}) {
+    final node = '${RzDbPaths.nPosts}/${p.id}';
+    return RzNodeDB.I.patch({
+      node: {
+        'id': p.id,
+        'author': p.userId,
+        'type': isReel ? 'reel' : 'post',
+        'caption': p.caption,
+        'hashtags': p.hashtags,
+        'mentions': p.mentions,
+        'location': p.location,
+        'music': p.music,
+        'media': p.media
+            .map((m) => {'type': m.type, 'src': m.src, 'aspect': m.aspect})
+            .toList(),
+        'likeCount': p.likes,
+        'commentCount': p.comments,
+        'shareCount': p.shares,
+        'saveCount': p.saves,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'commentsDisabled': p.commentsDisabled,
+        'hideLikeCount': p.hideLikeCount,
+        'allowRemix': p.allowRemix,
+      },
+    });
+  }
+
+  Future<void> bumpPostsCount(String uid, int delta) async {
+    final v = await _safeGet('${RzDbPaths.nUsers}/$uid/postsCount');
+    final cur = (v is num) ? v.toInt() : 0;
+    await RzNodeDB.I.put('${RzDbPaths.nUsers}/$uid/postsCount',
+        cur + delta.clamp(-1000000, 1000000) < 0 ? 0 : cur + delta);
+  }
+
+  Future<void> deletePost(String postId) =>
+      RzNodeDB.I.remove('${RzDbPaths.nPosts}/$postId');
+
+  /// REAL like: flip flag + rewrite count + notify the author over the mesh.
+  Future<void> pushLike({
+    required String postId,
+    required String authorUid,
+    required bool liked,
+    required int newCount,
+    required String myName,
+  }) async {
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nPostLikes}/$postId/$_uid': liked ? true : null,
+      '${RzDbPaths.nPosts}/$postId/likeCount': newCount,
+    }..removeWhere((k, v) => v == null));
+    if (liked && authorUid != _uid) {
+      await RzMesh.I.sendTo(authorUid, {
+        't': 'notify',
+        'kind': 'like',
+        'targetId': postId,
+        'fromName': myName,
+      });
+    }
+  }
+
+  Future<void> pushComment({
+    required String postId,
+    required String authorUid,
+    required Comment c,
+    required int newCount,
+    required String myName,
+  }) async {
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nComments}/$postId/${c.id}': {
+        'uid': c.userId,
+        'text': c.text,
+        'image': c.image,
+        'parentId': c.parentId,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'likes': c.likes,
+      },
+      '${RzDbPaths.nPosts}/$postId/commentCount': newCount,
+    });
+    if (authorUid != _uid) {
+      await RzMesh.I.sendTo(authorUid, {
+        't': 'notify',
+        'kind': 'comment',
+        'targetId': postId,
+        'preview': c.text.length > 60 ? c.text.substring(0, 60) : c.text,
+        'fromName': myName,
+      });
+    }
+  }
+
+  /// REAL comments (device-local + mesh-merged).
+  Future<List<Comment>> pullComments(String postId) async {
+    final v = await _safeGet('${RzDbPaths.nComments}/$postId') as Map?;
+    if (v == null) return [];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final list = <Comment>[];
+    v.forEach((id, raw) {
+      if (raw is! Map) return;
+      final j = Map<String, dynamic>.from(raw as Map);
+      list.add(Comment(
+        id: '$id',
+        userId: '${j['uid'] ?? ''}',
+        text: j['text'] as String? ?? '',
+        likes: (j['likes'] as num?)?.toInt() ?? 0,
+        minutesAgo:
+            ((now - ((j['ts'] as num?)?.toInt() ?? now)) / 60000).round(),
+        parentId: j['parentId'] as String?,
+        image: j['image'] as String?,
+      ));
+    });
+    list.sort((a, b) => a.minutesAgo.compareTo(b.minutesAgo));
+    return list;
+  }
+
+  /// REAL follow / unfollow — local graph + notify the target over the mesh.
+  Future<void> pushFollow({
+    required String target,
+    required bool follow,
+    required String myName,
+  }) async {
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nFollows}/$target/followers/$_uid': follow ? true : null,
+      '${RzDbPaths.nFollows}/$_uid/following/$target': follow ? true : null,
+    }..removeWhere((k, v) => v == null));
+    final targetCounts = await _readCounts(target);
+    final myCounts = await _readCounts(_uid!);
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nUsers}/$target/followers':
+          (targetCounts.$1 + (follow ? 1 : -1)).clamp(0, 1 << 30),
+      '${RzDbPaths.nUsers}/$_uid/following':
+          (myCounts.$2 + (follow ? 1 : -1)).clamp(0, 1 << 30),
+    });
+    if (follow) {
+      await RzMesh.I.sendTo(target, {
+        't': 'notify',
+        'kind': 'follow',
+        'fromName': myName,
+      });
+    }
+  }
+
+  Future<(int, int)> _readCounts(String uid) async {
+    final v = await _safeGet('${RzDbPaths.nUsers}/$uid') as Map?;
+    return (
+      (v?['followers'] as num?)?.toInt() ?? 0,
+      (v?['following'] as num?)?.toInt() ?? 0
+    );
+  }
+
+  Future<void> pushFollowRequest(String target) => RzNodeDB.I.patch({
+        '${RzDbPaths.nFollowRequests}/$target/$_uid': {
+          'from': _uid,
+          'ts': DateTime.now().millisecondsSinceEpoch,
+        }
+      });
+
+  Future<void> pushStory({
+    required String ownerId,
+    required String storyId,
+    required String? media,
+    String? text,
+    String? color,
+    String? music,
+  }) =>
+      RzNodeDB.I.patch({
+        '${RzDbPaths.nStories}/$ownerId/$storyId': {
+          'kind': text != null && text.isNotEmpty ? 'text' : 'photo',
+          'media': media,
+          'text': text,
+          'color': color,
+          'music': music,
+          'ts': DateTime.now().millisecondsSinceEpoch,
+          'views': 0,
+        }
+      });
+
+  Future<void> pushStorySeen(String ownerId, String storyId) =>
+      RzNodeDB.I.patch({
+        '${RzDbPaths.nStories}/$ownerId/$storyId/seenBy/$_uid': true,
+      });
+
+  // ── CHATS ─────────────────────────────────────────────────────────────
+  String newChatId() =>
+      'ch_${DateTime.now().millisecondsSinceEpoch.toString()}${(_uid ?? 'me').substring(0, 4)}';
+
+  /// Deterministic dm id — BOTH devices compute the same id offline.
+  String dmIdFor(String peerUid) {
+    final ids = [_uid ?? '', peerUid]..sort();
+    return 'dm_${ids.first}_${ids[1]}';
+  }
+
+  /// Create/refresh the deterministic dm node.
+  Future<void> ensureDirectChatCreate(String peerUid) async {
+    final chatId = dmIdFor(peerUid);
+    final meta =
+        await _safeGet('${RzDbPaths.nChats}/$chatId/meta') as Map?;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (meta != null) {
+      await RzNodeDB.I
+          .put('${RzDbPaths.nUserChats}/$_uid/$chatId', {'lastTs': now});
+      return;
+    }
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nChats}/$chatId/meta': {
+        'type': 'dm',
+        'members': {_uid: true, peerUid: true},
+        'owner': _uid,
+        'createdAt': now,
+      },
+      '${RzDbPaths.nUserChats}/$_uid/$chatId': {'lastTs': now},
+      '${RzDbPaths.nUserChats}/$peerUid/$chatId': {'lastTs': now},
+    });
+  }
+
+  /// Push a chat message into the device DB AND route it over the mesh to
+  /// every member's 17-digit address.
+  Future<void> pushChatMessage({
+    required String chatId,
+    required List<String> members,
+    required Message m,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nChats}/$chatId/msgs/${m.id}': {
+        'from': m.senderId,
+        'kind': _kindOf(m.type),
+        'text': m.text,
+        'media': m.media,
+        'voiceSecs': m.voiceSecs,
+        'replyToId': m.replyToId,
+        'ts': now,
+      },
+      '${RzDbPaths.nChats}/$chatId/meta/lastMsg': m.text.isNotEmpty
+          ? (m.text.length > 80 ? m.text.substring(0, 80) : m.text)
+          : _mediaPreview(m),
+      '${RzDbPaths.nChats}/$chatId/meta/lastTs': now,
+      for (final member in members)
+        '${RzDbPaths.nUserChats}/$member/$chatId': {'lastTs': now},
+    });
+    // Mesh delivery to every other member.
+    for (final member in members) {
+      if (member == _uid || member.isEmpty) continue;
+      unawaited(RzMesh.I.sendTo(member, {
+        't': 'msg',
+        'chatId': chatId,
+        'mid': m.id,
+        'kind': _kindOf(m.type),
+        'text': m.text,
+        'media': m.media,
+        'voiceSecs': m.voiceSecs,
+        'replyToId': m.replyToId,
+        'ts': now,
+        'members': members,
+        'fromName': DemoData.I.userById(_uid ?? '').name,
+      }).then((sent) {
+        if (!sent) RzRouter.I.bumpOutbox(member, 1);
+      }));
+    }
+  }
+
+  String _mediaPreview(Message m) => switch (m.type) {
+        MessageType.image => '📷 Photo',
+        MessageType.video => '🎬 Video',
+        MessageType.voice => '🎙️ Voice message',
+        MessageType.share => '↩️ Shared post',
+        MessageType.call => '📞 Call',
+        _ => 'Message',
+      };
+
+  Future<void> pushChatMeta(String chatId, Map<String, dynamic> meta) =>
+      RzNodeDB.I.patch(
+          meta.map((k, v) => MapEntry('${RzDbPaths.nChats}/$chatId/meta/$k', v)));
+
+  Future<void> pushChatReactions(
+          String chatId, String msgId, List<String> all) =>
+      RzNodeDB.I.put(
+          '${RzDbPaths.nChats}/$chatId/msgs/$msgId/reactions', all);
+
+  Future<void> markChatRead(String chatId) => RzNodeDB.I.patch({
+        '${RzDbPaths.nUserChats}/$_uid/$chatId/readTs':
+            DateTime.now().millisecondsSinceEpoch,
+      });
+
+  Future<void> leaveChat(String chatId, List<String> members) {
+    final idx = <String, dynamic>{
+      '${RzDbPaths.nChats}/$chatId/meta/members/$_uid': null,
+      '${RzDbPaths.nUserChats}/$_uid/$chatId': null,
+    };
+    return RzNodeDB.I.patch(idx);
+  }
+
+  // ── LIVES ─────────────────────────────────────────────────────────────
+  Future<void> pushLiveStart({
+    required String title,
+    required String category,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nLives}/$_uid': {
+        'id': 'live_$_uid',
+        'title': title,
+        'category': category,
+        'startedAt': now,
+        'viewers': 1,
+        'thumbnail': '',
+      }
+    });
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj',
+      'path': '${RzDbPaths.nLives}/$_uid',
+      'data': {
+        'id': 'live_$_uid',
+        'title': title,
+        'category': category,
+        'startedAt': now,
+        'viewers': 1,
+        'thumbnail': '',
+      },
+    });
+  }
+
+  Future<void> pushLiveEnd() async {
+    await RzNodeDB.I.remove('${RzDbPaths.nLives}/$_uid');
+    await RzNodeDB.I.remove('${RzDbPaths.nLiveFrames}/live_$_uid');
+  }
+
+  Future<void> pushLiveViewers(String hostUid, int viewers) =>
+      RzNodeDB.I.put('${RzDbPaths.nLives}/$hostUid/viewers', viewers);
+
+  Future<void> pushLiveComment(String liveId, String text, String myName) {
+    final env = {
+      't': 'live-comment',
+      'liveId': liveId,
+      'uid': _uid,
+      'name': myName,
+      'text': text,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    };
+    RzMesh.I.broadcastEnvelope(env);
+    return RzNodeDB.I.put(
+        '${RzDbPaths.nLiveComments}/$liveId/lc_${DateTime.now().millisecondsSinceEpoch}',
+        {'uid': _uid, 'name': myName, 'text': text, 'ts': env['ts']});
+  }
+
+  // ── SOCIAL ECOSYSTEM (market / events / rooms) ───────────────────────
+
+  Future<void> pushMarketItem(Map<String, dynamic> j) =>
+      RzNodeDB.I.put('${RzDbPaths.nMarket}/${j['id']}', j);
+
+  Future<void> pushEvent(Map<String, dynamic> j) =>
+      RzNodeDB.I.put('${RzDbPaths.nEvents}/${j['id']}', j);
+
+  Future<void> pushRoom(Map<String, dynamic> j) =>
+      RzNodeDB.I.put('${RzDbPaths.nRooms}/${j['id']}', j);
+
+  Future<void> pushRoomEnd(String roomId) =>
+      RzNodeDB.I.remove('${RzDbPaths.nRooms}/$roomId');
+
+  Future<void> pushRoomJoin(String roomId) => RzNodeDB.I.patch({
+        '${RzDbPaths.nRooms}/$roomId/listeners': {'.sv': {'increment': 1}},
+      });
+
+  Future<void> pushRoomLeave(String roomId) => RzNodeDB.I.patch({
+        '${RzDbPaths.nRooms}/$roomId/listeners': {'.sv': {'increment': -1}},
+      });
+
+  Future<void> pushRoomComment(String roomId, String text, String name) {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    RzMesh.I.broadcastEnvelope({
+      't': 'room-comment',
+      'roomId': roomId,
+      'uid': _uid,
+      'name': name,
+      'text': text,
+      'ts': ts,
+    });
+    return RzNodeDB.I.put(
+        '${RzDbPaths.nRoomThreads}/$roomId/c_$ts',
+        {'uid': _uid, 'name': name, 'text': text, 'ts': ts});
+  }
+
+  /// Walkie-talkie voice segment — broadcast to the room over the mesh.
+  Future<void> pushRoomAudio(String roomId, String seq, String b64,
+      {String uid = ''}) {
+    RzMesh.I.broadcastEnvelope({
+      't': 'room-audio',
+      'roomId': roomId,
+      'seq': seq,
+      'uid': uid.isEmpty ? _uid : uid,
+      'b64': b64,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    });
+    return RzNodeDB.I.put('${RzDbPaths.nRoomAudio}/$roomId/$seq', {
+      'uid': uid.isEmpty ? _uid : uid,
+      'b64': b64,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  /// Live video frame — broadcast to the mesh; viewers receive instantly.
+  Future<void> pushLiveFrame(String liveId, String b64) {
+    RzMesh.I.broadcastEnvelope({
+      't': 'frame',
+      'liveId': liveId,
+      'b64': b64,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    });
+    return RzNodeDB.I.put('${RzDbPaths.nLiveFrames}/$liveId/f',
+        {'b64': b64, 'ts': DateTime.now().millisecondsSinceEpoch});
+  }
+
   // ── SAVES / REPORTS ───────────────────────────────────────────────────
-  Future<void> pushSave(String postId, String? collection) => CloudDb.instance.patch({
-        '${CloudConfig.nSaves}/$_uid/$postId': collection ?? null,
+  Future<void> pushSave(String postId, String? collection) => RzNodeDB.I.patch({
+        '${RzDbPaths.nSaves}/$_uid/$postId': collection ?? null,
       }..removeWhere((k, v) => v == null));
 
   Future<void> pushReport(String target, String reason, String detail) =>
-      CloudDb.instance.put(
-          '${CloudConfig.nReports}/r_${DateTime.now().millisecondsSinceEpoch}',
-          {'by': _uid, 'target': target, 'reason': reason, 'detail': detail, 'ts': DateTime.now().millisecondsSinceEpoch});
+      RzNodeDB.I.put(
+          '${RzDbPaths.nReports}/r_${DateTime.now().millisecondsSinceEpoch}',
+          {
+            'by': _uid,
+            'target': target,
+            'reason': reason,
+            'detail': detail,
+            'ts': DateTime.now().millisecondsSinceEpoch
+          });
 
-  // ───────────────────────────────────────────────── CLOUD → MODEL ──
-  RzUser? _userFromCloud(Map<String, dynamic> j) {
+  // ───────────────────────────── MESH INBOUND DELIVERY ──
+  Future<void> _deliver(Map<String, dynamic> env) async {
+    final t = '${env['t'] ?? ''}';
+    final from = '${env['from'] ?? ''}';
+    try {
+      switch (t) {
+        case 'msg':
+          await _deliverChatMessage(env, from);
+          break;
+        case 'notify':
+          await _deliverNotification(env, from);
+          break;
+        case 'frame':
+          await RzNodeDB.I.put(
+              '${RzDbPaths.nLiveFrames}/${env['liveId']}/f',
+              {'b64': env['b64'], 'ts': env['ts']});
+          break;
+        case 'room-audio':
+          await RzNodeDB.I.put(
+              '${RzDbPaths.nRoomAudio}/${env['roomId']}/${env['seq']}',
+              {
+                'uid': env['uid'],
+                'b64': env['b64'],
+                'ts': env['ts'],
+              });
+          break;
+        case 'room-comment':
+          await RzNodeDB.I.put(
+              '${RzDbPaths.nRoomThreads}/${env['roomId']}/c_${env['ts']}',
+              {
+                'uid': env['uid'],
+                'name': env['name'],
+                'text': env['text'],
+                'ts': env['ts'],
+              });
+          break;
+        case 'live-comment':
+          await RzNodeDB.I.put(
+              '${RzDbPaths.nLiveComments}/${env['liveId']}/lc_${env['ts']}',
+              {
+                'uid': env['uid'],
+                'name': env['name'],
+                'text': env['text'],
+                'ts': env['ts'],
+              });
+          break;
+        case 'sig':
+          await RzNodeDB.I.put(
+              'calls/${env['callId']}/signals/s_${DateTime.now().millisecondsSinceEpoch}',
+              {
+                'from': from,
+                'kind': env['kind'],
+                'payload': env['payload'],
+                'ts': DateTime.now().millisecondsSinceEpoch,
+              });
+          break;
+      }
+    } catch (e) {
+      dbgCloud('deliver $t: $e');
+    }
+  }
+
+  Future<void> _deliverChatMessage(
+      Map<String, dynamic> env, String from) async {
+    final me = _uid;
+    if (me == null) return;
+    final chatId = '${env['chatId'] ?? ''}';
+    final mid = '${env['mid'] ?? ''}';
+    if (chatId.isEmpty || mid.isEmpty) return;
+    var members = <String>[
+      for (final m in (env['members'] as List? ?? [])) '$m'
+    ];
+    if (!members.contains(me)) members = [...members, me];
+    if (!members.contains(from)) members = [...members, from];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nChats}/$chatId/msgs/$mid': {
+        'from': from,
+        'kind': '${env['kind'] ?? 'text'}',
+        'text': env['text'] ?? '',
+        'media': env['media'],
+        'voiceSecs': (env['voiceSecs'] as num?)?.toInt() ?? 0,
+        'replyToId': env['replyToId'],
+        'ts': (env['ts'] as num?)?.toInt() ?? now,
+      },
+      '${RzDbPaths.nChats}/$chatId/meta/members': {
+        for (final m in members) m: true,
+      },
+      '${RzDbPaths.nChats}/$chatId/meta/lastMsg':
+          '${(env['text'] as String?)?.isNotEmpty == true ? (env['text'].length > 80 ? env['text'].substring(0, 80) : env['text']) : 'New message'}',
+      '${RzDbPaths.nChats}/$chatId/meta/lastTs':
+          (env['ts'] as num?)?.toInt() ?? now,
+      '${RzDbPaths.nUserChats}/$me/$chatId': {'lastTs': now},
+    });
+    if ((env['kind'] ?? 'text') == 'share' && env['media'] != null) {
+      await _fetchSharedMediaChunks('${env['media']}');
+    }
+  }
+
+  /// When a peer shares a reel/post card, make sure we hold its chunks.
+  Future<void> _fetchSharedMediaChunks(String media) async {
+    final id = media.split('|').first;
+    if (id.startsWith('reel:')) _requestMedia('r_${id.substring(5)}');
+    if (id.startsWith('post:')) _requestMedia('p_${id.substring(5)}');
+  }
+
+  void _requestMedia(String postId) {
+    final p = RzNodeDB.I.peek('${RzDbPaths.nPosts}/$postId');
+    if (p is! Map) return;
+    for (final m in (p['media'] as List? ?? [])) {
+      if (m is Map && '${m['src']}'.startsWith('vault://')) {
+        final man = RzNodeDB.I
+            .peek('${RzDbPaths.nVaultManifests}/${m['src'].substring(8)}');
+        if (man is Map) unawaited(RzMesh.I.fetchMissingChunks(man));
+      }
+    }
+  }
+
+  Future<void> _deliverNotification(
+      Map<String, dynamic> env, String from) async {
+    final me = _uid;
+    if (me == null) return;
+    final kind = '${env['kind'] ?? 'like'}';
+    await RzNodeDB.I.put(
+        '${RzDbPaths.nNotifications}/$me/cn_${DateTime.now().millisecondsSinceEpoch}_${from.length >= 4 ? from.substring(0, 4) : from}',
+        {
+          'type': kind,
+          'from': from,
+          'fromName': env['fromName'],
+          'targetId': env['targetId'],
+          'preview': env['preview'],
+          'ts': DateTime.now().millisecondsSinceEpoch,
+          'read': false,
+        });
+  }
+
+  // ───────────────────────────── CHUNK VAULT BRIDGE ──
+  Future<String?> _vaultPublish(String path, String mime) =>
+      RzChunkVault.I.publishFile(path, mime: mime);
+
+  Future<Uint8List?> _vaultFetch(String manifestId) =>
+      RzChunkVault.I.readManifest(manifestId);
+
+  // ───────────────────────────── HOUSEKEEPING ──
+  void _expireStale() {
+    // Expire 24h stories + prune ancient live sessions (real hygiene).
+    final cutoff = DateTime.now().millisecondsSinceEpoch - 24 * 3600 * 1000;
+    final stories = RzNodeDB.I.peek(RzDbPaths.nStories);
+    if (stories is Map) {
+      stories.forEach((owner, raw) {
+        if (raw is! Map) return;
+        (raw as Map).forEach((sid, s) {
+          if (s is Map && ((s['ts'] as num?)?.toInt() ?? 0) < cutoff) {
+            unawaited(RzNodeDB.I.remove(
+                '${RzDbPaths.nStories}/$owner/$sid'));
+          }
+        });
+      });
+    }
+  }
+
+  // ───────────────────────────── CLOUD → MODEL ──
+  RzUser? _userFromDb(Map<String, dynamic> j) {
     try {
       return RzUser(
         id: j['id'] as String,
@@ -956,7 +1221,7 @@ class CloudSync {
     }
   }
 
-  Post? _postFromCloud(Map<String, dynamic> j) {
+  Post? _postFromDb(Map<String, dynamic> j) {
     try {
       final media = <MediaItem>[
         for (final m in (j['media'] as List? ?? []))
@@ -993,7 +1258,7 @@ class CloudSync {
     }
   }
 
-  Reel? _reelFromCloud(Map<String, dynamic> j) {
+  Reel? _reelFromDb(Map<String, dynamic> j) {
     try {
       final media = j['media'] as List? ?? const [];
       String video = '${j['videoUrl'] ?? ''}';
@@ -1030,21 +1295,14 @@ class CloudSync {
     }
   }
 
-  // ─────────────────────────────── MEDIA UPLOAD PIPELINE ──
-  /// Storage-first (public URL) → base64-in-RTDB fallback → local path.
+  // ─────────────────────────────── MEDIA PIPELINE ──
+  /// Publish an image into the 3GB vault → vault:// ref (chunked, deduped).
   Future<String?> uploadImageFile(String path,
       {int maxBase64 = 380000}) async {
     try {
       final f = File(path);
       if (!f.existsSync()) return null;
-      final bytes = await f.readAsBytes().timeout(const Duration(seconds: 15));
-      final url = await CloudDb.instance.uploadMedia(
-          bytes,
-          'media/$_uid/p${DateTime.now().millisecondsSinceEpoch}.jpg',
-          'image/jpeg');
-      if (url != null) return url;
-      return await CloudDb.instance.putBase64Media(bytes, 'image/jpeg',
-          maxBytes: maxBase64);
+      return await RzChunkVault.I.publishFile(path, mime: 'image/jpeg');
     } catch (e) {
       dbgCloud('uploadImageFile: $e');
       return null;
@@ -1055,23 +1313,10 @@ class CloudSync {
     try {
       final f = File(path);
       if (!f.existsSync()) return null;
-      // Videos go Storage-only (too big for the base64 channel).
-      final stream = f.openRead();
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in stream) {
-        builder.add(chunk);
-      }
-      final bytes = builder.takeBytes();
-      return await CloudDb.instance.uploadMedia(
-          bytes,
-          'media/$_uid/v${DateTime.now().millisecondsSinceEpoch}.mp4',
-          'video/mp4',
-          timeout: const Duration(minutes: 5));
+      return await RzChunkVault.I.publishFile(path, mime: 'video/mp4');
     } catch (e) {
       dbgCloud('uploadVideoFile: $e');
       return null;
     }
   }
 }
-
-

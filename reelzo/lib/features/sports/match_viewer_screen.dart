@@ -13,9 +13,9 @@ import '../../core/utils/formatters.dart';
 import '../../models/reel_ad_catalog.dart';
 import '../../models/sports_model.dart';
 import '../../data/demo/demo_data.dart';
-import '../../data/services/cloud_config.dart';
-import '../../data/services/cloud_db.dart';
-import '../../data/services/cloud_sync.dart';
+import '../../data/services/rz_paths.dart';
+import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/sports_providers.dart';
 import '../../providers/subscription_providers.dart';
@@ -52,7 +52,7 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
   final _commentCtl = TextEditingController();
   final _comments = <(String, String)>[]; // (userId, text)
   final Set<String> _seenCids = {};
-  RtdbSubscription? _commentSub;
+  RzDbSub? _commentSub;
   int _watchTicks = 0;
   bool _gated = false;
 
@@ -80,8 +80,8 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
   /// Every viewer's messages arrive here; no simulated chatter.
   void _listenComments() {
     _commentSub?.cancel();
-    _commentSub = CloudDb.instance
-        .listen('${CloudConfig.nLiveComments}/${widget.matchId}',
+    _commentSub = RzNodeDB.I
+        .listen('${RzDbPaths.nLiveComments}/${widget.matchId}',
             onSnapshot: (v) {
       if (v is! Map || !mounted) return;
       final entries = <(int, String, String)>[];
@@ -200,7 +200,7 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
       _commentCtl.clear();
     });
     // REAL fan-out — every viewer of this stream sees it via the cloud node.
-    unawaited(CloudSync.I
+    unawaited(RzSync.I
         .pushLiveComment(widget.matchId, text, DemoData.I.me.username)
         .catchError((_) {}));
   }

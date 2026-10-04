@@ -7,10 +7,10 @@ import 'package:uuid/uuid.dart';
 import '../../models/app_notification.dart';
 import '../../models/live_model.dart';
 import '../demo/demo_data.dart';
-import '../services/cloud_config.dart';
-import '../services/cloud_db.dart';
-import '../services/cloud_sync.dart';
-import '../services/firebase_service.dart';
+import '../services/rz_paths.dart';
+import '../services/rz_node_db.dart';
+import '../services/rz_sync.dart';
+import '../services/rz_status.dart';
 import '../../providers/settings_providers.dart';
 import 'notification_repository.dart';
 
@@ -28,7 +28,7 @@ class LiveRepository {
   final _commentBus = <String, StreamController<LiveComment>>{};
   final _heartBus = <String, StreamController<int>>{};
   final _sessionBus = <String, StreamController<LiveSession>>{};
-  final _liveSubs = <String, RtdbSubscription>{};
+  final _liveSubs = <String, RzDbSub>{};
   final _seenCommentIds = <String, Set<String>>{};
   // Per-session cutoff: my own comments are shown optimistically; the cloud
   // echo of anything I sent after this timestamp is skipped (no dupes).
@@ -65,10 +65,10 @@ class LiveRepository {
       if (i >= 0) bus.add(DemoData.I.lives[i]);
     }
 
-    if (CloudSync.I.attached && !_liveSubs.containsKey('s_$sessionId')) {
+    if (RzSync.I.attached && !_liveSubs.containsKey('s_$sessionId')) {
       final host = hostUidOf(sessionId);
-      _liveSubs['s_$sessionId'] = CloudDb.instance
-          .listen('${CloudConfig.nLives}/$host', onSnapshot: (v) {
+      _liveSubs['s_$sessionId'] = RzNodeDB.I
+          .listen('${RzDbPaths.nLives}/$host', onSnapshot: (v) {
         if (v is! Map) return;
         final i = DemoData.I.lives.indexWhere((l) => l.id == sessionId);
         if (i < 0) return;
@@ -92,10 +92,10 @@ class LiveRepository {
     _commentBus.putIfAbsent(
         sessionId, () => StreamController<LiveComment>.broadcast());
     // REAL live chat: subscribe to the cloud comment node once.
-    if (CloudSync.I.attached && !_liveSubs.containsKey(sessionId)) {
+    if (RzSync.I.attached && !_liveSubs.containsKey(sessionId)) {
       _seenCommentIds[sessionId] ??= {};
-      _liveSubs[sessionId] = CloudDb.instance
-          .listen('${CloudConfig.nLiveComments}/$sessionId',
+      _liveSubs[sessionId] = RzNodeDB.I
+          .listen('${RzDbPaths.nLiveComments}/$sessionId',
               onSnapshot: (v) {
         if (v is! Map) return;
         final seen = _seenCommentIds[sessionId]!;
@@ -141,9 +141,9 @@ class LiveRepository {
     }
     // REAL: atomic server-side increment — safe with many viewers at once
     // (last-writer-wins PUTs would silently drop hearts).
-    if (CloudSync.I.attached) {
-      _cloudL(CloudDb.instance.patch({
-        '${CloudConfig.nLives}/${hostUidOf(sessionId)}/totalHearts':
+    if (RzSync.I.attached) {
+      _cloudL(RzNodeDB.I.patch({
+        '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/totalHearts':
             {'.sv': {'increment': 1}},
       }));
     }
@@ -159,8 +159,8 @@ class LiveRepository {
     ));
     // REAL live chat — every device on the network receives it via the
     // cloud comment node (my own copy is deduped by the echo window).
-    if (CloudSync.I.attached) {
-      _cloudL(CloudSync.I.pushLiveComment(
+    if (RzSync.I.attached) {
+      _cloudL(RzSync.I.pushLiveComment(
           sessionId, text, DemoData.I.me.username));
     }
   }
@@ -179,9 +179,9 @@ class LiveRepository {
     // REAL cross-device gift economy: the counter increments atomically on
     // the session node; the HOST device hears the change and credits its
     // own wallet — the viewer's device never touches the host's money.
-    if (CloudSync.I.attached) {
-      _cloudL(CloudDb.instance.patch({
-        '${CloudConfig.nLives}/${hostUidOf(sessionId)}/giftEarnings':
+    if (RzSync.I.attached) {
+      _cloudL(RzNodeDB.I.patch({
+        '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/giftEarnings':
             {'.sv': {'increment': coins}},
       }));
     }
@@ -190,17 +190,17 @@ class LiveRepository {
   /// REAL viewer join/leave — atomic ±1 on the session node. Called by the
   /// room notifier on build/dispose so the count reflects actual presence.
   void viewerJoined(String sessionId) {
-    if (!CloudSync.I.attached) return;
-    _cloudL(CloudDb.instance.patch({
-      '${CloudConfig.nLives}/${hostUidOf(sessionId)}/viewers':
+    if (!RzSync.I.attached) return;
+    _cloudL(RzNodeDB.I.patch({
+      '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/viewers':
           {'.sv': {'increment': 1}},
     }));
   }
 
   void viewerLeft(String sessionId) {
-    if (!CloudSync.I.attached) return;
-    _cloudL(CloudDb.instance.patch({
-      '${CloudConfig.nLives}/${hostUidOf(sessionId)}/viewers':
+    if (!RzSync.I.attached) return;
+    _cloudL(RzNodeDB.I.patch({
+      '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/viewers':
           {'.sv': {'increment': -1}},
     }));
   }
@@ -213,8 +213,8 @@ class LiveRepository {
           DemoData.I.lives[i].copyWith(live: false, replayAvailable: true);
     }
     // REAL: remove the session from the network's live list.
-    if (CloudSync.I.attached) {
-      _cloudL(CloudSync.I.pushLiveEnd());
+    if (RzSync.I.attached) {
+      _cloudL(RzSync.I.pushLiveEnd());
     }
   }
 
@@ -244,8 +244,8 @@ class LiveRepository {
       DemoData.I.logActivity('Went live', title);
     }
     // REAL broadcast presence + notify EVERY follower on the network.
-    if (CloudSync.I.attached) {
-      _cloudL(CloudSync.I.pushLiveStart(title: title, category: category));
+    if (RzSync.I.attached) {
+      _cloudL(RzSync.I.pushLiveStart(title: title, category: category));
       final followerIds = DemoData.I.followGraph.entries
           .where((e) => e.value.contains(me))
           .map((e) => e.key)
@@ -254,7 +254,7 @@ class LiveRepository {
         final patch = <String, dynamic>{};
         final now = DateTime.now().millisecondsSinceEpoch;
         for (final fid in followerIds) {
-          patch['${CloudConfig.nNotifications}/$fid/n_live_$now'] = {
+          patch['${RzDbPaths.nNotifications}/$fid/n_live_$now'] = {
             'type': 'live',
             'from': me,
             'fromName': DemoData.I.me.username,
@@ -264,7 +264,7 @@ class LiveRepository {
             'read': false,
           };
         }
-        _cloudL(CloudDb.instance.patch(patch));
+        _cloudL(RzNodeDB.I.patch(patch));
       }
     }
     return s;

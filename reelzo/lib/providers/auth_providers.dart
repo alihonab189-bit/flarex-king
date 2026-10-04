@@ -105,7 +105,7 @@ final meProvider = Provider<RzUser>((ref) {
 
 // ── Global bootstrap (loads data + restores the REAL session) ─────────
 final bootstrapProvider = FutureProvider<void>((ref) async {
-  // CloudSync merges → bump every family lookup (user cards, dots, counts).
+  // RzSync merges → bump every family lookup (user cards, dots, counts).
   datasetBumper = () => ref.read(usersVersionProvider.notifier).state++;
   await DemoData.I.load();
   await ref.watch(sessionProvider.future);

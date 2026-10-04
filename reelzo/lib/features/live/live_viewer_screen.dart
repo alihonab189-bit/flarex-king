@@ -14,9 +14,9 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
-import '../../data/services/cloud_config.dart';
-import '../../data/services/cloud_db.dart';
-import '../../data/services/cloud_sync.dart';
+import '../../data/services/rz_paths.dart';
+import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/live_providers.dart';
 import '../../providers/reels_providers.dart';
@@ -51,7 +51,7 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
   //  Viewers: subscribe to that node and render every arriving frame.
   Timer? _hostPump;
   bool _capturing = false;
-  RtdbSubscription? _frameSub;
+  RzDbSub? _frameSub;
   Uint8List? _frame;
   int _frameTs = 0;
 
@@ -98,7 +98,7 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
             ? im.copyResize(decoded, width: 480)
             : decoded;
         final jpg = im.encodeJpg(small, quality: 45);
-        await CloudSync.I
+        await RzSync.I
             .pushLiveFrame(widget.id, base64Encode(jpg))
             .timeout(const Duration(seconds: 8));
       }
@@ -112,8 +112,8 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
   /// VIEWER — live subscription to the host's frame node.
   void _subscribeFrames() {
     _frameSub?.cancel();
-    _frameSub = CloudDb.instance
-        .listen('${CloudConfig.nLiveFrames}/${widget.id}', onSnapshot: (v) {
+    _frameSub = RzNodeDB.I
+        .listen('${RzDbPaths.nLiveFrames}/${widget.id}', onSnapshot: (v) {
       if (v is! Map || !mounted) return;
       final b64 = '${v['b64'] ?? ''}';
       final ts = (v['ts'] as num?)?.toInt() ?? 0;

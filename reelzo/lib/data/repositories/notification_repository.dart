@@ -6,10 +6,10 @@ import 'package:uuid/uuid.dart';
 import '../../models/app_notification.dart';
 import '../../models/story_model.dart';
 import '../demo/demo_data.dart';
-import '../services/cloud_config.dart';
-import '../services/cloud_db.dart';
-import '../services/cloud_sync.dart';
-import '../services/firebase_service.dart';
+import '../services/rz_paths.dart';
+import '../services/rz_node_db.dart';
+import '../services/rz_sync.dart';
+import '../services/rz_status.dart';
 import 'auth_repository.dart' show AppLatency;
 import 'content_repository.dart' show SocialRepository;
 import '../../providers/settings_providers.dart';
@@ -40,9 +40,9 @@ class NotificationRepository {
   void markAllRead() {
     if (!_demo) return;
     for (final n in DemoData.I.notifications) {
-      if (!n.read && CloudSync.I.attached) {
-        _cloudN(CloudDb.instance.put(
-            '${CloudConfig.nNotifications}/${DemoData.I.currentUserId}/${n.id}/read',
+      if (!n.read && RzSync.I.attached) {
+        _cloudN(RzNodeDB.I.put(
+            '${RzDbPaths.nNotifications}/${DemoData.I.currentUserId}/${n.id}/read',
             true));
       }
     }
@@ -57,9 +57,9 @@ class NotificationRepository {
     if (i >= 0) {
       DemoData.I.notifications[i] =
           DemoData.I.notifications[i].copyWith(read: true);
-      if (CloudSync.I.attached) {
-        _cloudN(CloudDb.instance
-            .put('${CloudConfig.nNotifications}/${DemoData.I.currentUserId}/$id/read', true));
+      if (RzSync.I.attached) {
+        _cloudN(RzNodeDB.I
+            .put('${RzDbPaths.nNotifications}/${DemoData.I.currentUserId}/$id/read', true));
       }
     }
   }
@@ -68,9 +68,9 @@ class NotificationRepository {
   void delete(String id) {
     if (!_demo) return;
     DemoData.I.notifications.removeWhere((n) => n.id == id);
-    if (CloudSync.I.attached) {
-      _cloudN(CloudDb.instance
-          .remove('${CloudConfig.nNotifications}/${DemoData.I.currentUserId}/$id'));
+    if (RzSync.I.attached) {
+      _cloudN(RzNodeDB.I
+          .remove('${RzDbPaths.nNotifications}/${DemoData.I.currentUserId}/$id'));
     }
   }
 
@@ -220,8 +220,8 @@ class StoriesRepository {
       allSeen: g.items.every((s) => s.id == storyItemId || s.seen),
     );
     // REAL seen receipt — the owner sees their view count grow live.
-    if (CloudSync.I.attached && userId != me) {
-      _cloudN(CloudSync.I.pushStorySeen(userId, storyItemId));
+    if (RzSync.I.attached && userId != me) {
+      _cloudN(RzSync.I.pushStorySeen(userId, storyItemId));
     }
   }
 
@@ -244,13 +244,13 @@ class StoriesRepository {
               closeFriendsOnly: closeFriendsOnly));
     }
     // REAL story → the whole network sees it for 24h.
-    if (CloudSync.I.attached) {
+    if (RzSync.I.attached) {
       _cloudN(() async {
         String? media = item.media;
         if (media != null && media.startsWith('/')) {
-          media = await CloudSync.I.uploadImageFile(media) ?? media;
+          media = await RzSync.I.uploadImageFile(media) ?? media;
         }
-        await CloudSync.I.pushStory(
+        await RzSync.I.pushStory(
           ownerId: me,
           storyId: item.id,
           media: media,
@@ -359,9 +359,9 @@ class StoriesRepository {
         break;
       }
     }
-    if (CloudSync.I.attached) {
-      _cloudN(CloudDb.instance.remove(
-          '${CloudConfig.nStories}/${DemoData.I.currentUserId}/$storyItemId'));
+    if (RzSync.I.attached) {
+      _cloudN(RzNodeDB.I.remove(
+          '${RzDbPaths.nStories}/${DemoData.I.currentUserId}/$storyItemId'));
     }
   }
 

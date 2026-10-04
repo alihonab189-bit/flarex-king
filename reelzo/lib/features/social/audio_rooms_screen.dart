@@ -9,7 +9,7 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
-import '../../data/services/cloud_sync.dart';
+import '../../data/services/rz_sync.dart';
 import '../../widgets/app_avatar.dart';
 
 /// Audio Rooms discover — REAL live rooms from the network (cloud-synced),
@@ -136,7 +136,7 @@ class AudioRoomsScreen extends ConsumerWidget {
                   );
                   DemoData.I.cloudRooms.insert(0, room);
                   // REAL network publish — everyone sees the room instantly.
-                  unawaited(CloudSync.I
+                  unawaited(RzSync.I
                       .pushRoom(room.toJson())
                       .catchError((_) {}));
                   Navigator.pop(ctx);

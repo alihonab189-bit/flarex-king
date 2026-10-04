@@ -218,10 +218,10 @@ class DemoData {
     if (users.isNotEmpty) return; // already loaded
     // REAL mode: restore the cached cloud state (RzStore autosave) for an
     // instant warm start. There are NO bundled fake seeds — the world is
-    // whatever real users have published, filled live by CloudSync.
+    // whatever real users have published, filled live by RzSync.
     if (RzStore.I.restore()) {
       // Legacy fake accounts ('u01' demo ids) never resurface.
-      if (currentUserId.isNotEmpty && currentUserId.length < 20) {
+      if (currentUserId.isNotEmpty && currentUserId.length < 10) {
         currentUserId = '';
       }
       return;

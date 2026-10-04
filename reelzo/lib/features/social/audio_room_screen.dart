@@ -17,9 +17,9 @@ import '../../core/utils/rz_permissions.dart';
 import '../../core/utils/rz_toast.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
-import '../../data/services/cloud_config.dart';
-import '../../data/services/cloud_db.dart';
-import '../../data/services/cloud_sync.dart';
+import '../../data/services/rz_paths.dart';
+import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_sync.dart';
 import '../../widgets/app_avatar.dart';
 
 /// Inside an audio room — 100% REAL transport:
@@ -103,9 +103,9 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
   final List<_RoomMsg> _msgs = [];
   final Set<String> _seenKeys = {};
   final Set<String> _playedAudio = {};
-  RtdbSubscription? _roomSub;
-  RtdbSubscription? _threadSub;
-  RtdbSubscription? _audioSub;
+  RzDbSub? _roomSub;
+  RzDbSub? _threadSub;
+  RzDbSub? _audioSub;
   bool _sending = false;
 
   // REAL walkie-talkie audio — record on hold, play incoming segments.
@@ -133,10 +133,10 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
       _room = _lookup();
     }
     // REAL presence: my join increments the shared listener count.
-    unawaited(CloudSync.I.pushRoomJoin(widget.id).catchError((_) {}));
+    unawaited(RzSync.I.pushRoomJoin(widget.id).catchError((_) {}));
     // Live updates: room node (title/listeners) + thread + audio segments.
-    _roomSub = CloudDb.instance
-        .listen('${CloudConfig.nRooms}/${widget.id}', onSnapshot: (v) {
+    _roomSub = RzNodeDB.I
+        .listen('${RzDbPaths.nRooms}/${widget.id}', onSnapshot: (v) {
       if (v is! Map || !mounted) return;
       final j = Map<String, dynamic>.from(v);
       final fresh = AudioRoom.fromJson(j);
@@ -149,11 +149,11 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
       }
       setState(() => _room = fresh);
     });
-    _threadSub = CloudDb.instance
-        .listen('${CloudConfig.nRoomThreads}/${widget.id}',
+    _threadSub = RzNodeDB.I
+        .listen('${RzDbPaths.nRoomThreads}/${widget.id}',
             onSnapshot: _onThread);
-    _audioSub = CloudDb.instance
-        .listen('${CloudConfig.nRoomAudio}/${widget.id}',
+    _audioSub = RzNodeDB.I
+        .listen('${RzDbPaths.nRoomAudio}/${widget.id}',
             onSnapshot: _onAudio);
     if (mounted) setState(() {});
   }
@@ -213,7 +213,7 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
     _roomSub?.cancel();
     _threadSub?.cancel();
     _audioSub?.cancel();
-    unawaited(CloudSync.I.pushRoomLeave(widget.id).catchError((_) {}));
+    unawaited(RzSync.I.pushRoomLeave(widget.id).catchError((_) {}));
     _recorder.dispose();
     _player.dispose();
     super.dispose();
@@ -223,7 +223,7 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
     final t = text.trim();
     if (t.isEmpty || _sending) return;
     _sending = true;
-    unawaited(CloudSync.I
+    unawaited(RzSync.I
         .pushRoomComment(widget.id, t, DemoData.I.me.username)
         .catchError((_) {}));
     setState(() {});
@@ -261,7 +261,7 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
       final b64 = base64Encode(await f.readAsBytes());
       await f.delete();
       final seq = 'a_${DateTime.now().millisecondsSinceEpoch}';
-      await CloudSync.I
+      await RzSync.I
           .pushRoomAudio(widget.id, seq, b64)
           .timeout(const Duration(seconds: 12));
     } catch (_) {
@@ -271,7 +271,7 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
 
   void _react(String emoji) {
     // Reactions ride the same live thread — everyone sees them.
-    unawaited(CloudSync.I
+    unawaited(RzSync.I
         .pushRoomComment(widget.id, emoji, DemoData.I.me.username)
         .catchError((_) {}));
     final st = ref.read(roomStateProvider);
@@ -355,7 +355,7 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
                         const SizedBox(width: 8),
                         GestureDetector(
                           onTap: () async {
-                            await CloudSync.I.pushRoomEnd(widget.id);
+                            await RzSync.I.pushRoomEnd(widget.id);
                             DemoData.I.cloudRooms
                                 .removeWhere((r) => r.id == widget.id);
                             if (context.mounted) context.pop();

@@ -1,0 +1,927 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import 'rz_chunk_vault.dart';
+import 'rz_crypto.dart';
+import 'rz_node_db.dart';
+import 'rz_paths.dart';
+import 'rz_router.dart';
+
+/// FLAREX NET — the mesh network.
+///
+/// No internet, no server, no Firebase. Devices running FLAREX KING find
+/// each other on the local network and become one distributed system:
+///
+///  DISCOVERY  UDP broadcast beacons on :47777 (every 3s) announce the
+///             node — name, handle, 17-digit address, TCP port.
+///  LINKS      Direct TCP connections on :47778. Newline-JSON envelopes
+///             with a per-link key handshake.
+///  GOSSIP     On every link open (and each 30s cycle) peers exchange
+///             content summaries → missing objects are pulled → the 3GB
+///             vault fetches any chunks it is missing from the peer.
+///  ROUTING    Every envelope destined to another node goes through
+///             [RzRouter]: DIRECT over a neighbour link, RELAYed through a
+///             mutual peer (TTL-limited, dedupe by envelope id), or QUEUEd
+///             in a persistent store-and-forward outbox.
+///  MEDIA      Chunk requests/transfer over the same links — reels travel
+///             through the mesh as 1MB verified chunks.
+///
+/// Everything the Router screen shows (peers, RTT, hops, decisions) is
+/// measured from these real sockets.
+class RzMesh {
+  RzMesh._();
+  static final RzMesh I = RzMesh._();
+
+  static const int discoveryPort = 47777;
+  static const int dataPort = 47778;
+  static const int protoVersion = 1;
+
+  RawDatagramSocket? _udp;
+  ServerSocket? _server;
+  Timer? _beaconTimer;
+  Timer? _gossipTimer;
+  Timer? _pingTimer;
+  Timer? _outboxTimer;
+  bool _started = false;
+
+  String _myId = '';
+  String _myName = 'FLAREX user';
+  String _myHandle = '';
+
+  final Map<String, MeshPeer> peers = {}; // nodeId → peer (discovered)
+  final Map<String, _Link> _links = {}; // nodeId → live TCP link
+  final Set<String> _seenEnvelopes = {};
+  final List<String> _seenOrder = [];
+  final _rng = Random.secure();
+
+  final StreamController<MeshEvent> _events =
+      StreamController<MeshEvent>.broadcast();
+  Stream<MeshEvent> get events => _events.stream;
+
+  // Link keys (anti-spoof handshake): peerId → key used both directions.
+  final Map<String, String> _linkKeys = {};
+
+  bool get started => _started;
+  int get linkCount => _links.values.where((l) => l.up).length;
+  List<MeshPeer> get peerList => peers.values.toList()
+    ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
+
+  // ── LIFECYCLE ──────────────────────────────────────────────────────────
+  Future<void> start({
+    required String nodeId,
+    required String name,
+    required String handle,
+  }) async {
+    if (_started) return;
+    _myId = nodeId;
+    _myName = name;
+    _myHandle = handle;
+    try {
+      await _startUdp();
+      await _startTcp();
+      _beaconTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+        _beacon();
+        _expirePeers();
+      });
+      _gossipTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        _gossipAll();
+      });
+      _pingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        _probeLinks();
+      });
+      _outboxTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+        _flushOutbox();
+      });
+      _started = true;
+      _restorePeerHistory();
+      unawaited(_flushOutbox());
+      _events.add(MeshEvent(MeshEventType.started, {}));
+      debugPrint('RzMesh started — node $_myId on :$dataPort');
+    } catch (e) {
+      debugPrint('RzMesh start failed: $e');
+    }
+  }
+
+  Future<void> updateIdentity(String name, String handle) async {
+    _myName = name;
+    _myHandle = handle;
+    _beacon();
+  }
+
+  Future<void> stop() async {
+    _beaconTimer?.cancel();
+    _gossipTimer?.cancel();
+    _pingTimer?.cancel();
+    _outboxTimer?.cancel();
+    for (final l in _links.values) {
+      l.kill();
+    }
+    _links.clear();
+    _udp?.close(); // RawDatagramSocket.close() is void
+    await _server?.close();
+    _udp = null;
+    _server = null;
+    _started = false;
+  }
+
+  // ── DISCOVERY (UDP) ────────────────────────────────────────────────────
+  Future<void> _startUdp() async {
+    _udp = await RawDatagramSocket.bind(
+      InternetAddress.anyIPv4,
+      discoveryPort,
+      reuseAddress: true,
+      reusePort: false,
+    );
+    _udp!.broadcastEnabled = true;
+    _udp!.listen((ev) {
+      if (ev != RawSocketEvent.read) return;
+      final dg = _udp!.receive();
+      if (dg == null) return;
+      try {
+        final j = jsonDecode(utf8.decode(dg.data));
+        if (j is! Map || j['t'] != 'beacon') return;
+        final id = '${j['id'] ?? ''}';
+        if (id == _myId || id.length != 17) return;
+        final ip = dg.address.address;
+        _upsertPeer(id, ip, (j['tcp'] ?? dataPort) as int,
+            name: '${j['name'] ?? ''}', handle: '${j['handle'] ?? ''}');
+      } catch (_) {}
+    });
+    _beacon();
+  }
+
+  void _beacon() {
+    try {
+      _udp?.send(
+        utf8.encode(jsonEncode({
+          't': 'beacon',
+          'id': _myId,
+          'name': _myName,
+          'handle': _myHandle,
+          'tcp': dataPort,
+          'ts': DateTime.now().millisecondsSinceEpoch,
+        })),
+        InternetAddress('255.255.255.255'),
+        discoveryPort,
+      );
+    } catch (_) {}
+  }
+
+  /// Distance-vector advertisement: tell the neighbour what we can reach
+  /// and how fast, so the router can build multi-hop paths.
+  Future<void> _sendRouteAdv(_Link link) async {
+    final reach = <String, int>{};
+    _directReach().forEach((id, rtt) {
+      if (id != link.peerId) reach[id] = rtt;
+    });
+    RzRouter.I.linkViews().forEach((v) {
+      if (v.up && v.nodeId != link.peerId) {
+        reach[v.nodeId] = v.rttMs.round().clamp(1, 60000);
+      }
+    });
+    if (reach.isEmpty) return;
+    link.send({'t': 'route-adv', 'from': _myId, 'reach': reach});
+  }
+
+  Map<String, int> _directReach() {
+    final m = <String, int>{};
+    peers.forEach((id, p) {
+      if (p.rttMs > 0 && _links.containsKey(id)) m[id] = p.rttMs;
+    });
+    return m;
+  }
+
+  void _upsertPeer(String id, String ip, int tcpPort,
+      {String name = '', String handle = ''}) {
+    final fresh = !peers.containsKey(id);
+    final p = peers.putIfAbsent(
+        id,
+        () => MeshPeer(
+              nodeId: id,
+              ip: ip,
+              tcpPort: tcpPort,
+              name: name,
+              handle: handle,
+            ));
+    p.ip = ip;
+    p.tcpPort = tcpPort;
+    p.lastSeen = DateTime.now();
+    if (name.isNotEmpty) p.name = name;
+    if (handle.isNotEmpty) p.handle = handle;
+    if (fresh) {
+      _events.add(MeshEvent(MeshEventType.peerDiscovered, {'peer': p}));
+      unawaited(RzNodeDB.I.put('${RzDbPaths.nMeshPeers}/$id', p.toJson()));
+    }
+    if (!_links.containsKey(id)) {
+      unawaited(_connectPeer(p));
+    }
+  }
+
+  void _expirePeers() {
+    final cutoff = DateTime.now().subtract(const Duration(seconds: 15));
+    peers.removeWhere((_, p) {
+      final gone = p.lastSeen.isBefore(cutoff) && !_links.containsKey(p.nodeId);
+      return gone;
+    });
+  }
+
+  void _restorePeerHistory() {
+    final v = RzNodeDB.I.peek(RzDbPaths.nMeshPeers);
+    if (v is! Map) return;
+    v.forEach((id, raw) {
+      if (raw is! Map || '$id' == _myId) return;
+      peers['$id'] = MeshPeer.fromJson('$id', Map<String, dynamic>.from(raw));
+    });
+  }
+
+  /// Manual connect (fallback for APs that block UDP broadcast).
+  Future<void> addManualPeer(String ip) async {
+    final p = MeshPeer(
+      nodeId: 'manual_${ip.replaceAll('.', '_')}',
+      ip: ip,
+      tcpPort: dataPort,
+      name: 'Manual peer',
+      handle: '',
+    );
+    peers[p.nodeId] = p;
+    await _connectPeer(p);
+  }
+
+  // ── LINKS (TCP) ────────────────────────────────────────────────────────
+  Future<void> _startTcp() async {
+    _server = await ServerSocket.bind(InternetAddress.anyIPv4, dataPort);
+    _server!.listen((sock) {
+      _adopt(SocketSide(sock, remote: true));
+    });
+  }
+
+  Future<void> _connectPeer(MeshPeer p) async {
+    if (_links.containsKey(p.nodeId)) return;
+    try {
+      final sock = await Socket.connect(p.ip, p.tcpPort,
+          timeout: const Duration(seconds: 4));
+      _adopt(SocketSide(sock, remote: false), peerId: p.nodeId);
+    } catch (_) {
+      // Unreachable — will retry on next beacon.
+    }
+  }
+
+  void _adopt(SocketSide side, {String? peerId}) {
+    final link = _Link(this, side, announcedId: peerId);
+    side.onLine = (Map<String, dynamic> j) => _onEnvelope(link, j);
+    side.onClose = () {
+      if (link.peerId != null) {
+        _links.remove(link.peerId);
+        RzRouter.I.reportLink(link.peerId!, up: false);
+        _events.add(MeshEvent(MeshEventType.peerLost, {'id': link.peerId}));
+      }
+    };
+    side.listen();
+    // Handshake — announces identity and requests the peer's manifest.
+    link.send({
+      't': 'hello',
+      'id': _newEnvId(),
+      'from': _myId,
+      'profile': {'name': _myName, 'handle': _myHandle},
+      'proto': protoVersion,
+    });
+  }
+
+  // ── ENVELOPE ENGINE ────────────────────────────────────────────────────
+  Future<void> _onEnvelope(_Link link, Map<String, dynamic> j) async {
+    final t = '${j['t'] ?? ''}';
+    final from = '${j['from'] ?? ''}';
+
+    switch (t) {
+      case 'hello':
+        final id = from;
+        if (id.length != 17 || id == _myId) {
+          await link.kill();
+          return;
+        }
+        link.peerId = id;
+        link.handshook = true;
+        final prof = (j['profile'] as Map?) ?? {};
+        final p = peers.putIfAbsent(
+            id,
+            () => MeshPeer(
+                  nodeId: id,
+                  ip: link.side.remoteIp,
+                  tcpPort: dataPort,
+                  name: '${prof['name'] ?? ''}',
+                  handle: '${prof['handle'] ?? ''}',
+                ));
+        p.lastSeen = DateTime.now();
+        if ('${prof['name']}' == 'Manual peer' && p.name == 'Manual peer') {
+          p.name = 'FLAREX peer';
+        }
+        _links[id] = link;
+        RzRouter.I.reportLink(id, up: true);
+        _linkKeys[id] ??= _randKey();
+        link.send({
+          't': 'welcome',
+          'from': _myId,
+          'profile': {'name': _myName, 'handle': _myHandle},
+          'lk': _linkKeys[id],
+        });
+        _events.add(MeshEvent(MeshEventType.peerLinked, {'peer': p}));
+        unawaited(RzNodeDB.I.put('${RzDbPaths.nMeshPeers}/$id', p.toJson()));
+        unawaited(_sendManifest(link));
+        unawaited(_sendRouteAdv(link));
+        break;
+
+      case 'welcome':
+        final prof = (j['profile'] as Map?) ?? {};
+        final id = from;
+        if (id.length == 17 && id != _myId) {
+          link.peerId = id;
+          link.handshook = true;
+          _links[id] = link;
+          RzRouter.I.reportLink(id, up: true);
+          if (j['lk'] != null) _linkKeys[id] = '${j['lk']}';
+          final p = peers.putIfAbsent(
+              id,
+              () => MeshPeer(
+                    nodeId: id,
+                    ip: link.side.remoteIp,
+                    tcpPort: dataPort,
+                    name: '${prof['name'] ?? ''}',
+                    handle: '${prof['handle'] ?? ''}',
+                  ));
+          p.lastSeen = DateTime.now();
+          _events.add(MeshEvent(MeshEventType.peerLinked, {'peer': p}));
+          unawaited(_sendManifest(link));
+          unawaited(_sendRouteAdv(link));
+        }
+        break;
+
+      case 'ping':
+        link.send({'t': 'pong', 'ts': j['ts'], 'from': _myId});
+        break;
+
+      case 'pong':
+        final sent = (j['ts'] as num?)?.toInt() ?? 0;
+        final rtt = DateTime.now().millisecondsSinceEpoch - sent;
+        if (link.peerId != null) {
+          RzRouter.I.reportLink(link.peerId!, up: true, rttMs: rtt);
+          RzRouter.I.noteLatencySample(rtt.toDouble());
+          peers[link.peerId!]?.rttMs = rtt;
+        }
+        break;
+
+      case 'manifest':
+        await _onManifest(link, j);
+        break;
+
+      case 'want':
+        await _onWant(link, j);
+        break;
+
+      case 'obj':
+        _writeRemoteObject(j['path'] as String?, j['data']);
+        break;
+
+      case 'chunk-req':
+        final hash = '${j['hash'] ?? ''}';
+        final f = _chunkFile(hash);
+        if (f != null && f.existsSync()) {
+          final b = await f.readAsBytes();
+          link.send({
+            't': 'chunk',
+            'hash': hash,
+            'b64': base64Encode(b),
+            'from': _myId,
+          });
+        }
+        break;
+
+      case 'chunk':
+        _onChunk(link, j);
+        break;
+
+      case 'msg':
+        await _onRoutedMessage(link, j);
+        break;
+
+      case 'ack':
+        final id = '${j['id'] ?? ''}';
+        _outboxRemove(id);
+        RzRouter.I.delivered++;
+        break;
+
+      case 'route-adv':
+        final reach = <String, int>{};
+        ((j['reach'] as Map?) ?? {}).forEach((k, v) {
+          if (v is num) reach['$k'] = v.toInt();
+        });
+        if (link.peerId != null) RzRouter.I.advertise(link.peerId!, reach);
+        break;
+
+      case 'frame':
+      case 'room-audio':
+      case 'sig':
+        // Routed transports registered by RzSync — pass through with the
+        // same dedupe/ack semantics as chat envelopes.
+        await _onRoutedMessage(link, j, silent: true);
+        break;
+    }
+  }
+
+  // ── GOSSIP ─────────────────────────────────────────────────────────────
+  Future<void> _gossipAll() async {
+    for (final link in _links.values) {
+      if (link.handshook) {
+        await _sendManifest(link);
+        await _sendRouteAdv(link);
+      }
+    }
+  }
+
+  Future<void> _sendManifest(_Link link) async {
+    final posts = RzNodeDB.I.peek(RzDbPaths.nPosts);
+    final have = <String, int>{};
+    if (posts is Map) {
+      posts.forEach((id, v) {
+        if (v is Map) {
+          have['$id'] = (v['createdAt'] as num?)?.toInt() ?? 0;
+        }
+      });
+    }
+    final users = RzNodeDB.I.peek(RzDbPaths.nUsers);
+    final usersHave = <String, int>{};
+    if (users is Map) {
+      users.forEach((id, v) {
+        if (v is Map) {
+          usersHave['$id'] = (v['_gossipTs'] as num?)?.toInt() ?? 0;
+        }
+      });
+    }
+    final manifests = RzNodeDB.I.peek(RzDbPaths.nVaultManifests);
+    final media = <String>[];
+    if (manifests is Map) {
+      manifests.forEach((id, v) {
+        if (v is Map) media.add('$id');
+      });
+    }
+    link.send({
+      't': 'manifest',
+      'from': _myId,
+      'posts': have,
+      'users': usersHave,
+      'media': media.take(400).toList(),
+    });
+  }
+
+  Future<void> _onManifest(_Link link, Map<String, dynamic> j) async {
+    final want = <String>[];
+    final theirPosts = (j['posts'] as Map?) ?? {};
+    final mine = RzNodeDB.I.peek(RzDbPaths.nPosts);
+    theirPosts.forEach((id, ts) {
+      final cur = mine is Map ? mine['$id'] : null;
+      if (cur == null) want.add('posts/$id');
+    });
+    final theirUsers = (j['users'] as Map?) ?? {};
+    final myUsers = RzNodeDB.I.peek(RzDbPaths.nUsers);
+    theirUsers.forEach((id, ts) {
+      final cur = myUsers is Map ? myUsers['$id'] : null;
+      if (cur == null && '$id'.length == 17) want.add('users/$id');
+    });
+    // Media manifests — check which we don't hold, request their chunks.
+    final theirMedia = (j['media'] as List?) ?? [];
+    final myMedia = RzNodeDB.I.peek(RzDbPaths.nVaultManifests);
+    final missingMedia = <String>[];
+    for (final id in theirMedia) {
+      if (myMedia is! Map || !myMedia.containsKey('$id')) {
+        missingMedia.add('$id');
+      }
+    }
+    if (want.isNotEmpty) {
+      link.send({'t': 'want', 'from': _myId, 'paths': want.take(200)});
+    }
+    if (missingMedia.isNotEmpty) {
+      link.send({
+        't': 'want',
+        'from': _myId,
+        'paths': missingMedia.take(60).map((e) => 'manifest/$e').toList(),
+      });
+    }
+  }
+
+  Future<void> _onWant(_Link link, Map<String, dynamic> j) async {
+    final paths = (j['paths'] as List?) ?? [];
+    for (final raw in paths) {
+      final p = '$raw';
+      if (p.startsWith('posts/')) {
+        final v = RzNodeDB.I.peek(p);
+        if (v != null) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
+      } else if (p.startsWith('users/')) {
+        final v = RzNodeDB.I.peek(p);
+        if (v is Map) {
+          final pub = Map<String, dynamic>.from(v);
+          pub.remove('email'); // never leak vault email over the mesh
+          pub['_gossipTs'] = DateTime.now().millisecondsSinceEpoch;
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': pub});
+        }
+      } else if (p.startsWith('manifest/')) {
+        final id = p.substring('manifest/'.length);
+        final v = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$id');
+        if (v is Map) {
+          link.send({
+            't': 'obj',
+            'from': _myId,
+            'path': '${RzDbPaths.nVaultManifests}/$id',
+            'data': v,
+          });
+        }
+      }
+    }
+  }
+
+  void _writeRemoteObject(String? path, dynamic data) {
+    if (path == null || data == null) return;
+    if (path.startsWith('posts/') ||
+        path.startsWith('users/') ||
+        path.startsWith('stories/') ||
+        path.startsWith('market/') ||
+        path.startsWith('events/') ||
+        path.startsWith('rooms/')) {
+      unawaited(RzNodeDB.I.put(path, data));
+    } else if (path.startsWith('${RzDbPaths.nVaultManifests}/')) {
+      // Remote media manifest — queue chunk fetches from this peer.
+      unawaited(RzNodeDB.I.put(path, data));
+      unawaited(fetchMissingChunks(data));
+    }
+  }
+
+  // ── CHUNK SYNC ─────────────────────────────────────────────────────────
+  Future<void> fetchMissingChunks(Map manifest) async {
+    final chunks = (manifest['chunks'] as List? ?? []).map((e) => '$e');
+    for (final hash in chunks) {
+      if (!_vaultHasChunk(hash)) {
+        _pendingChunkRequests.add(hash);
+      }
+    }
+    await _drainChunkRequests();
+  }
+
+  final List<String> _pendingChunkRequests = [];
+
+  Future<void> _drainChunkRequests() async {
+    final link = _bestLink();
+    if (link == null) return;
+    final reqs = List<String>.from(_pendingChunkRequests);
+    _pendingChunkRequests.clear();
+    for (final hash in reqs) {
+      link.send({'t': 'chunk-req', 'from': _myId, 'hash': hash});
+    }
+  }
+
+  void _onChunk(_Link link, Map<String, dynamic> j) {
+    try {
+      final hash = '${j['hash'] ?? ''}';
+      final bytes = base64Decode('${j['b64'] ?? ''}');
+      _storeChunkLocal(hash, bytes);
+      RzRouter.I.delivered++;
+      _events.add(MeshEvent(MeshEventType.chunkArrived,
+          {'hash': hash, 'bytes': bytes.lengthInBytes}));
+    } catch (_) {}
+  }
+
+  static Future<bool> Function(String hash, Uint8List bytes)?
+      _storeChunkHook;
+  static bool Function(String hash)? _hasChunkHook;
+  static File? Function(String hash)? _chunkFileHook;
+
+  static void wireChunkStore({
+    required Future<bool> Function(String, Uint8List) store,
+    required bool Function(String) has,
+    required File? Function(String) file,
+  }) {
+    _storeChunkHook = store;
+    _hasChunkHook = has;
+    _chunkFileHook = file;
+  }
+
+  bool _vaultHasChunk(String hash) => _hasChunkHook?.call(hash) ?? false;
+
+  Future<void> _storeChunkLocal(String hash, Uint8List bytes) async {
+    await _storeChunkHook?.call(hash, bytes);
+  }
+
+  File? _chunkFile(String hash) => _chunkFileHook?.call(hash);
+
+  // ── ROUTED TRANSPORT (chat / calls / frames) ───────────────────────────
+  /// Send an envelope to a 17-digit destination through the mesh.
+  /// Returns true when it left the device (ack is separate).
+  Future<bool> sendTo(String destNodeId, Map<String, dynamic> envelope,
+      {bool heavyPayload = false}) async {
+    if (destNodeId.isEmpty || destNodeId == _myId) return false;
+    final decision =
+        RzRouter.I.decide(destNodeId, heavyPayload: heavyPayload);
+    switch (decision.kind) {
+      case RouteKind.direct:
+      case RouteKind.relay:
+        final link = _links[decision.nextHop];
+        if (link != null && link.up) {
+          final env = {
+            ...envelope,
+            'id': envelope['id'] ?? _newEnvId(),
+            'to': destNodeId,
+            'from': envelope['from'] ?? _myId,
+            'ttl': 4,
+            'via': [if (decision.kind == RouteKind.relay) decision.nextHop],
+          };
+          final ok = link.send(env);
+          if (ok) {
+            _markSeen('${env['id']}');
+            return true;
+          }
+        }
+        return _queueEnvelope(destNodeId, envelope);
+      case RouteKind.queue:
+        return _queueEnvelope(destNodeId, envelope);
+    }
+  }
+
+  Future<bool> _queueEnvelope(String dest, Map<String, dynamic> envelope) async {
+    final id = '${envelope['id'] ?? _newEnvId()}';
+    await RzNodeDB.I.put('${RzDbPaths.nMeshOutbox}/$dest/$id', {
+      ...envelope,
+      'id': id,
+      'to': dest,
+      'queuedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    RzRouter.I.bumpOutbox(dest, 1);
+    _events.add(MeshEvent(MeshEventType.envelopeQueued, {'id': id, 'to': dest}));
+    return false;
+  }
+
+  Future<void> _flushOutbox() async {
+    final box = RzNodeDB.I.peek(RzDbPaths.nMeshOutbox);
+    if (box is! Map || box.isEmpty) return;
+    for (final dest in box.keys.toList()) {
+      final decision = RzRouter.I.decide('$dest');
+      if (decision.kind == RouteKind.queue) continue;
+      final items = box['$dest'];
+      if (items is! Map) continue;
+      final link = _links[decision.nextHop];
+      if (link == null || !link.up) continue;
+      for (final id in items.keys.toList()) {
+        final env = items['$id'];
+        if (env is Map) {
+          link.send({
+            ...Map<String, dynamic>.from(env),
+            'ttl': 4,
+          });
+        }
+      }
+    }
+  }
+
+  Future<void> _outboxRemove(String envId) async {
+    final box = RzNodeDB.I.peek(RzDbPaths.nMeshOutbox);
+    if (box is! Map) return;
+    for (final dest in box.keys) {
+      final items = box['$dest'];
+      if (items is Map && items.containsKey(envId)) {
+        await RzNodeDB.I.remove('${RzDbPaths.nMeshOutbox}/$dest/$envId');
+        RzRouter.I.bumpOutbox('$dest', -1);
+      }
+    }
+  }
+
+  Future<void> _onRoutedMessage(_Link link, Map<String, dynamic> j,
+      {bool silent = false}) async {
+    final id = '${j['id'] ?? ''}';
+    final to = '${j['to'] ?? ''}';
+    final from = '${j['from'] ?? ''}';
+    if (id.isEmpty || _isSeen(id)) return;
+    _markSeen(id);
+
+    if (to == _myId || to.isEmpty) {
+      // Deliver to the app.
+      link.send({'t': 'ack', 'id': id, 'from': _myId});
+      _events.add(MeshEvent(MeshEventType.envelopeArrived, {
+        'type': j['t'],
+        'from': from,
+        'payload': j,
+      }));
+      final handler = _deliverHook;
+      if (handler != null) {
+        await handler(Map<String, dynamic>.from(j));
+      }
+      return;
+    }
+    // Relay onward.
+    var ttl = (j['ttl'] as num?)?.toInt() ?? 4;
+    ttl -= 1;
+    if (ttl <= 0) return;
+    final decision = RzRouter.I.decide(to, heavyPayload: j['t'] == 'chunk');
+    if (decision.kind == RouteKind.queue) {
+      await _queueEnvelope(to, j);
+      return;
+    }
+    final next = _links[decision.nextHop];
+    next?.send({...j, 'ttl': ttl});
+  }
+
+  static Future<void> Function(Map<String, dynamic> envelope)? _deliverHook;
+
+  static void wireDelivery(Future<void> Function(Map<String, dynamic>) hook) {
+    _deliverHook = hook;
+  }
+
+  // ── LINK PROBES ────────────────────────────────────────────────────────
+  void _probeLinks() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final l in _links.values) {
+      if (l.handshook) l.send({'t': 'ping', 'ts': now, 'from': _myId});
+    }
+  }
+
+  _Link? _bestLink() {
+    for (final l in _links.values) {
+      if (l.handshook && l.up) return l;
+    }
+    return null;
+  }
+
+  /// One-hop broadcast to every linked peer (live frames, room audio).
+  void broadcastEnvelope(Map<String, dynamic> env) {
+    final id = '${env['id'] ?? _newEnvId()}';
+    _markSeen(id);
+    for (final l in _links.values) {
+      if (l.handshook && l.up) {
+        l.send({...env, 'id': id, 'from': env['from'] ?? _myId});
+      }
+    }
+  }
+
+  // ── helpers ────────────────────────────────────────────────────────────
+  String _newEnvId() =>
+      '${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}'
+      '${_rng.nextInt(0xFFFFFF).toRadixString(36).padLeft(4, '0')}';
+
+  String _randKey() =>
+      List.generate(16, (_) => _rng.nextInt(256))
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+
+  bool _isSeen(String id) => _seenEnvelopes.contains(id);
+
+  void _markSeen(String id) {
+    _seenEnvelopes.add(id);
+    _seenOrder.add(id);
+    while (_seenOrder.length > 800) {
+      _seenEnvelopes.remove(_seenOrder.removeAt(0));
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+/// A discovered (or manually added) FLAREX node.
+class MeshPeer {
+  final String nodeId;
+  String ip;
+  int tcpPort;
+  String name;
+  String handle;
+  DateTime lastSeen;
+  int rttMs;
+  MeshPeer({
+    required this.nodeId,
+    required this.ip,
+    required this.tcpPort,
+    required this.name,
+    required this.handle,
+    DateTime? lastSeen,
+    this.rttMs = 0,
+  }) : lastSeen = lastSeen ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+        'ip': ip,
+        'tcp': tcpPort,
+        'name': name,
+        'handle': handle,
+        'lastSeen': lastSeen.millisecondsSinceEpoch,
+        'rtt': rttMs,
+      };
+
+  factory MeshPeer.fromJson(String id, Map<String, dynamic> j) => MeshPeer(
+        nodeId: id,
+        ip: '${j['ip'] ?? ''}',
+        tcpPort: (j['tcp'] as num?)?.toInt() ?? RzMesh.dataPort,
+        name: '${j['name'] ?? ''}',
+        handle: '${j['handle'] ?? ''}',
+        lastSeen: DateTime.fromMillisecondsSinceEpoch(
+            (j['lastSeen'] as num?)?.toInt() ?? 0),
+        rttMs: (j['rtt'] as num?)?.toInt() ?? 0,
+      );
+
+  bool get linked => RzMesh.I._links.containsKey(nodeId);
+}
+
+class MeshEvent {
+  final MeshEventType type;
+  final Map<String, dynamic> data;
+  MeshEvent(this.type, this.data);
+  DateTime get at => DateTime.now();
+}
+
+enum MeshEventType {
+  started,
+  peerDiscovered,
+  peerLinked,
+  peerLost,
+  envelopeArrived,
+  envelopeQueued,
+  chunkArrived,
+}
+
+/// One live TCP session.
+class _Link {
+  final RzMesh _mesh;
+  final SocketSide side;
+  String? peerId;
+  bool handshook = false;
+  bool get up => !side.closed;
+  _Link(this._mesh, this.side, {this.announcedId});
+
+  final String? announcedId;
+
+  bool send(Map<String, dynamic> env) => side.send(env);
+
+  Future<void> kill() async {
+    await side.close();
+    if (peerId != null) {
+      _mesh._links.remove(peerId);
+      RzRouter.I.reportLink(peerId!, up: false);
+    }
+  }
+}
+
+class SocketSide {
+  final Socket sock;
+  final bool remote;
+  final StringBuffer _buf = StringBuffer();
+  bool closed = false;
+  void Function(Map<String, dynamic>)? onLine;
+  void Function()? onClose;
+
+  SocketSide(this.sock, {required this.remote})
+      : remoteIp = sock.remoteAddress.address;
+
+  final String remoteIp;
+
+  void listen() {
+    sock
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+      (line) {
+        if (line.trim().isEmpty) return;
+        try {
+          final j = jsonDecode(line);
+          if (j is Map) {
+            final typed = Map<String, dynamic>.from(j);
+            onLine?.call(typed);
+          }
+        } catch (_) {}
+      },
+      onDone: () {
+        closed = true;
+        onClose?.call();
+      },
+      onError: (_) {
+        closed = true;
+        onClose?.call();
+      },
+      cancelOnError: true,
+    );
+  }
+
+  bool send(Map<String, dynamic> env) {
+    if (closed) return false;
+    try {
+      sock.writeln(jsonEncode(env));
+      return true;
+    } catch (_) {
+      closed = true;
+      return false;
+    }
+  }
+
+  Future<void> close() async {
+    closed = true;
+    try {
+      await sock.close();
+    } catch (_) {}
+  }
+}

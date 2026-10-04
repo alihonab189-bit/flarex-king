@@ -1,0 +1,47 @@
+/// FLAREX KING v4.0.0 — FLAREX NET database layout.
+///
+/// The app has NO Firebase. Every byte lives inside [RzNodeDB], the app's
+/// own embedded database engine, using the path map below. Mesh peers gossip
+/// these same paths between devices, so a path is both a local address and
+/// the wire format for the network.
+class RzDbPaths {
+  RzDbPaths._();
+
+  // ── Identity ───────────────────────────────────────────────────────────
+  static const nUsers = 'users'; // users/{nodeId} → profile
+  static const nUsernames = 'usernames'; // usernames/{lowercase} → nodeId
+  static const nPresence = 'presence'; // presence/{nodeId} → {ts}
+
+  // ── Content ────────────────────────────────────────────────────────────
+  static const nPosts = 'posts'; // posts/{id} → posts AND reels
+  static const nPostLikes = 'postLikes'; // postLikes/{postId}/{nodeId} = true
+  static const nComments = 'comments'; // comments/{postId}/{cid}
+  static const nStories = 'stories'; // stories/{nodeId}/{sid}
+  static const nFollows = 'follows'; // follows/{nodeId}/following|followers
+  static const nFollowRequests = 'followRequests';
+
+  // ── Chats ──────────────────────────────────────────────────────────────
+  static const nChats = 'chats'; // chats/{chatId}/meta + /msgs/{mid}
+  static const nUserChats = 'userChats'; // userChats/{nodeId}/{chatId}
+
+  // ── Notifications / lives / saves / reports ───────────────────────────
+  static const nNotifications = 'notifications';
+  static const nLives = 'lives';
+  static const nLiveComments = 'liveComments';
+  static const nLiveFrames = 'liveFrames';
+  static const nSaves = 'saves';
+  static const nReports = 'reports';
+
+  // ── Social ecosystem ───────────────────────────────────────────────────
+  static const nMarket = 'market';
+  static const nEvents = 'events';
+  static const nRooms = 'rooms';
+  static const nRoomThreads = 'roomThreads';
+  static const nRoomAudio = 'roomAudio';
+
+  // ── FLAREX NET internals (not user content) ────────────────────────────
+  static const nVaultAccounts = 'vault/accounts'; // salted credential records
+  static const nVaultManifests = 'vault/manifests'; // chunked media manifests
+  static const nMeshPeers = 'mesh/peers'; // last-known peers (persisted)
+  static const nMeshOutbox = 'mesh/outbox'; // store-and-forward queue
+}

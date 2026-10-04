@@ -10,9 +10,9 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/media_picker.dart';
 import '../../models/user_model.dart';
 import '../../data/demo/demo_data.dart';
-import '../../data/services/cloud_config.dart';
-import '../../data/services/cloud_db.dart';
-import '../../data/services/cloud_sync.dart';
+import '../../data/services/rz_paths.dart';
+import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../widgets/app_avatar.dart';
@@ -127,10 +127,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       DemoData.I.users[i] = nu;
       ref.read(usersVersionProvider.notifier).state++; // refresh everywhere
       // REAL cloud update — every device sees the new profile instantly.
-      if (CloudSync.I.attached) {
+      if (RzSync.I.attached) {
         try {
           if (newUname != oldUname) {
-            final ok = await CloudSync.I.claimUsername(newUname, nu.id);
+            final ok = await RzSync.I.claimUsername(newUname, nu.id);
             if (!ok) {
               if (mounted) {
                 setState(() => _saving = false);
@@ -139,12 +139,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               }
               return;
             }
-            await CloudDb.instance
-                .remove('${CloudConfig.nUsernames}/$oldUname');
+            await RzNodeDB.I
+                .remove('${RzDbPaths.nUsernames}/$oldUname');
           }
           String avatar = nu.avatar;
           if (avatarPath != null && avatarPath.startsWith('/')) {
-            avatar = await CloudSync.I.uploadImageFile(avatarPath,
+            avatar = await RzSync.I.uploadImageFile(avatarPath,
                     maxBase64: 220000) ??
                 avatarPath;
             if (mounted && avatar != nu.avatar) {
@@ -152,7 +152,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               ref.read(usersVersionProvider.notifier).state++;
             }
           }
-          await CloudSync.I.pushProfile(nu.copyWith(avatar: avatar));
+          await RzSync.I.pushProfile(nu.copyWith(avatar: avatar));
         } catch (_) {}
       }
     }
