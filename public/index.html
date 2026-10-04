@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FLAREX KING v4.0.0 — FLAREX NET</title>
+<meta name="description" content="FLAREX KING v4.0.0 — the offline mesh social network. No Firebase, no servers, no internet. Your database, your vault, your mesh.">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: radial-gradient(1200px 600px at 50% -10%, #241636 0%, #0B0A12 55%, #07070D 100%);
+    color:#F5F3FF; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  .card { max-width:560px; width:100%; text-align:center; }
+  .mark {
+    width:74px; height:74px; margin:0 auto 18px; border-radius:20px;
+    background:linear-gradient(135deg,#7C3AED,#DB2777 55%,#F59E0B);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 12px 48px rgba(124,58,237,.45);
+  }
+  .mark span { font-size:34px; filter:drop-shadow(0 2px 6px rgba(0,0,0,.5)); }
+  h1 {
+    font-size:30px; font-weight:900; letter-spacing:2.5px;
+    background:linear-gradient(90deg,#A78BFA,#F472B6,#FBBF24);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .tag { color:#C4B5FD; font-size:14px; margin:8px 0 4px; font-weight:600; letter-spacing:.4px; }
+  .ver { display:inline-block; margin:10px 0 22px; padding:6px 16px; border-radius:999px;
+    background:rgba(124,58,237,.16); border:1px solid rgba(167,139,250,.4);
+    color:#DDD6FE; font-size:12.5px; font-weight:800; letter-spacing:1px; }
+  .dl {
+    display:block; text-decoration:none; margin:0 0 12px; padding:17px 20px; border-radius:16px;
+    background:linear-gradient(90deg,#7C3AED,#DB2777); color:#fff; font-weight:900; font-size:17px;
+    box-shadow:0 10px 34px rgba(219,39,119,.35); letter-spacing:.3px;
+  }
+  .dl:active { transform:scale(.985); }
+  .meta { color:#8B85A3; font-size:11.5px; margin-bottom:24px; line-height:1.7; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:0 0 22px; }
+  .f {
+    background:rgba(255,255,255,.035); border:1px solid rgba(167,139,250,.18);
+    border-radius:14px; padding:13px 11px; text-align:left;
+  }
+  .f b { display:block; font-size:12.5px; color:#E9D5FF; margin-bottom:3px; }
+  .f span { font-size:10.8px; color:#9B94B8; line-height:1.45; }
+  .steps { text-align:left; background:rgba(255,255,255,.03); border-radius:14px;
+    border:1px solid rgba(167,139,250,.15); padding:16px 18px; margin-bottom:18px; }
+  .steps h3 { font-size:12px; letter-spacing:1.5px; color:#C4B5FD; margin-bottom:10px; }
+  .steps li { color:#B8B2D4; font-size:12.5px; line-height:1.9; margin-left:18px; }
+  .foot { color:#5D5878; font-size:10.5px; line-height:1.7; }
+  .net { color:#4ADE80; font-weight:800; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="mark"><span>👑</span></div>
+  <h1>FLAREX KING</h1>
+  <div class="tag">FLAREX NET — the offline mesh social network</div>
+  <div class="ver">v4.0.0 · BUILD 26 · 48.6 MB · arm64</div>
+
+  <a class="dl" href="/FLAREX-KING-v4.0.0.apk" download>⬇️ DOWNLOAD FLAREX-KING-v4.0.0.apk</a>
+  <div class="meta">
+    md5 <b>3c9745474b5b0e3b3648cd29d5d58f8c</b> · package com.reelzo.reelzo · minSdk 24<br>
+    Same certificate as every previous build — installs OVER v3.x keeping your data.
+  </div>
+
+  <div class="grid">
+    <div class="f"><b>🚫 No Firebase. No servers.</b><span>The entire cloud stack is gone. Every byte lives on the device.</span></div>
+    <div class="f"><b>🗄️ RzNodeDB — own database</b><span>Embedded engine with journal + snapshot persistence and live streams.</span></div>
+    <div class="f"><b>🛰️ Real mesh network</b><span>UDP discovery + TCP gossip links. Devices on the same Wi-Fi/hotspot sync with zero internet.</span></div>
+    <div class="f"><b>🧬 17-digit address</b><span>Every user gets a permanent 17-digit FLAREX address — chats, follows and calls route to it.</span></div>
+    <div class="f"><b>💾 3GB media vault</b><span>Reels are split into 1MB SHA-256 chunks inside your personal 3GB vault. Peers pull exactly the chunks they miss.</span></div>
+    <div class="f"><b>🧠 Smart AI routing</b><span>DIRECT / RELAY / QUEUE decisions with measured RTT, Dijkstra paths and a store-and-forward outbox.</span></div>
+    <div class="f"><b>🔐 Vault security</b><span>Passwords hashed with salted 4096-round SHA-256 chains + one-time recovery code. Offline password reset.</span></div>
+    <div class="f"><b>⚡ Instant startup</b><span>No network handshake anywhere in the boot path — UI first, always.</span></div>
+  </div>
+
+  <div class="steps">
+    <h3>HOW THE MESH WORKS</h3>
+    <li>Install FLAREX KING on two or more phones.</li>
+    <li>Put them on the <b>same Wi-Fi</b> — or make a hotspot from one and join from the other. Internet is NOT needed.</li>
+    <li>Open <b>Settings → FLAREX NET</b> — peers appear within seconds with live latency.</li>
+    <li>Post reels, chat, follow, go live — everything syncs device-to-device through the mesh.</li>
+    <li>Save your <b>17-digit address</b> and <b>recovery code</b> shown at signup.</li>
+  </div>
+
+  <div class="foot">
+    FLAREX NET v4.0 — your database, your vault, your mesh.<br>
+    Install: allow "install from unknown sources" if asked, then open the APK.
+  </div>
+</div>
+</body>
+</html>
