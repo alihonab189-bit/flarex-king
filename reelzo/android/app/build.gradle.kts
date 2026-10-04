@@ -26,6 +26,12 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // arm64-v8a ONLY — the distribution APK never ships 32-bit or x86
+        // natives (the sign pipeline strips them anyway). Building them
+        // doubles native intermediate size for zero benefit.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {

@@ -9,10 +9,10 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
-const APK_PATH = "/FLAREX-KING-v3.1.0.apk";
+const APK_PATH = "/FLAREX-KING-v3.2.0.apk";
 
 const facts = [
-  { label: "Version", value: "3.1.0 (build 24)" },
+  { label: "Version", value: "3.2.0 (build 25)" },
   { label: "Package", value: "com.reelzo.reelzo" },
   { label: "Size", value: "48.2 MB" },
   { label: "Backend", value: "REAL Firebase cloud" },
@@ -45,7 +45,7 @@ export default function Home() {
             FLAREX KING
           </h1>
           <p className="text-zinc-400 text-sm sm:text-base">
-            v3.1.0 — REAL accounts on Firebase. Every user, post, reel,
+            v3.2.0 — Everything real: live video streaming, walkie-talkie audio rooms, network marketplace/events, honest analytics. Every account, post, reel,
             story, chat and follow now syncs live across all devices.
           </p>
         </header>
@@ -53,7 +53,7 @@ export default function Home() {
         <Card className="mt-8 border-zinc-800 bg-zinc-900/60 backdrop-blur">
           <CardHeader className="text-center">
             <CardTitle className="text-lg sm:text-xl text-zinc-100">
-              FLAREX-KING-v3.1.0.apk
+              FLAREX-KING-v3.2.0.apk
             </CardTitle>
             <CardDescription>
               Same certificate since v2.2.0 — installs directly over any older
@@ -125,7 +125,7 @@ export default function Home() {
         </p>      </main>
 
       <footer className="mt-auto border-t border-zinc-900 py-4 text-center text-xs text-zinc-600">
-        FLAREX KING · v3.1.0 (24) · com.reelzo.reelzo
+        FLAREX KING · v3.2.0 (25) · com.reelzo.reelzo
       </footer>
     </div>
   );
