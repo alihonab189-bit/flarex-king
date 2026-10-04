@@ -49,6 +49,11 @@ Future<void> _bootNet() async {
   } catch (e) {
     debugPrint('bootNet: $e');
   }
-  // Hook the sync engine's dataset merges into riverpod lookups.
-  RzSync.onDatasetChanged = bumpDatasetVersion;
+  // Hook the sync engine's dataset merges into riverpod lookups — and
+  // v4.2.0: every merge marks the store dirty so content is flushed to
+  // disk within 400ms of ANY change (survives swipe-away / process kill).
+  RzSync.onDatasetChanged = () {
+    bumpDatasetVersion();
+    RzStore.I.markDirty();
+  };
 }
