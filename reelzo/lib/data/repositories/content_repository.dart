@@ -1075,7 +1075,7 @@ class SocialRepository {
 
   Future<void> setCloseFriend(String userId, bool close) async {
     if (!_demo) return;
-    await Future.delayed(AppLatency.fast);
+    // FLAREX NET: instant local write — zero artificial latency.
     final i = DemoData.I.users.indexWhere((u) => u.id == userId);
     if (i >= 0) {
       DemoData.I.users[i] =

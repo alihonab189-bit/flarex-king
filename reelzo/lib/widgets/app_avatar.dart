@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/reelzo_theme.dart';
 import '../models/user_model.dart';
+import 'rz_media.dart';
 
 /// Reelzo avatar with gradient story-ring + online dot + verified tick.
 class AppAvatar extends StatelessWidget {
@@ -157,6 +158,21 @@ class _Image extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shape = BorderRadius.circular(size / 2);
+    // FLAREX vault refs / base64 avatars — resolved through the media
+    // layer (RzMediaImage) so vault:// avatars render from the 3GB vault.
+    if (src.startsWith('vault://') ||
+        src.startsWith('rtdb://') ||
+        src.startsWith('data:')) {
+      return ClipRRect(
+        borderRadius: shape,
+        child: RzMediaImage(
+          src: src,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
     if (src.startsWith('http')) {
       return ClipRRect(
         borderRadius: shape,

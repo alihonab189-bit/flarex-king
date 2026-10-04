@@ -1,6 +1,6 @@
 /// Demo data for the social ecosystem features — Audio Rooms (Spaces),
 /// Marketplace, Events & Fundraisers, Music, Saved Collections, DM Notes,
-/// Scheduled posts & drafts. In Firebase mode these collections map to
+/// Scheduled posts & drafts. On FLAREX NET these collections map to
 /// Firestore documents; demo lists are bundled for zero-config offline use.
 class AudioRoom {
   final String id;

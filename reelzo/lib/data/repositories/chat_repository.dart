@@ -191,7 +191,7 @@ class ChatRepositoryImpl implements ChatRepository {
   Future<void> sendMessage(
       String convId, Message message, DisappearAfter disappear) async {
     if (!_demo) return;
-    await Future.delayed(AppLatency.fast);
+    // FLAREX NET: local DB write is instant — zero artificial latency.
     final c = _conv(convId);
     final msg = message.copyWith(
       id: 'm_${const Uuid().v4().substring(0, 8)}',
@@ -229,7 +229,7 @@ class ChatRepositoryImpl implements ChatRepository {
     }
     if (!_isSimulated(convId)) {
       // Real thread: honest delivered state — NO bot replies, ever.
-      Future.delayed(const Duration(milliseconds: 600), () {
+      Future.delayed(const Duration(milliseconds: 300), () {
         final c2 = _conv(convId);
         final list = [...c2.messages];
         final idx = list.indexWhere((m) => m.id == msg.id);
