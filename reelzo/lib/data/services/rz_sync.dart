@@ -33,7 +33,7 @@ import 'rz_vault.dart' show dbgCloud;
 ///          zero per-screen plumbing.
 ///  PUSH  — repositories call the push* helpers after local mutations; the
 ///          write lands in the device database instantly and chat/call/like
-///          envelopes are routed to their 17-digit destinations over the
+///          envelopes are routed to their FLAREX destinations over the
 ///          mesh (direct → relay → queued outbox).
 class RzSync {
   RzSync._();
@@ -258,22 +258,29 @@ class RzSync {
         if (ts < cutoff) return; // 24 h expiry — REAL stories only
         final seenBy = (j['seenBy'] as Map?) ?? {};
         final viewers = <String>[for (final k in seenBy.keys) '$k'];
+        final kind = '${j['kind'] ?? 'photo'}';
         items.add(StoryItem(
           id: '$sid',
-          type: '${j['kind'] ?? 'photo'}' == 'text'
+          type: kind == 'text'
               ? StoryType.text
-              : StoryType.photo,
+              : kind == 'video'
+                  ? StoryType.video
+                  : StoryType.photo,
           media: j['media'] as String?,
           text: j['text'] as String?,
           color: ColorToken.values.firstWhere(
               (c) => c.name == (j['color'] as String?),
               orElse: () => ColorToken.violet),
           music: j['music'] as String?,
+          audioPath: j['audioPath'] as String?,
           minutesAgo: ((now - ts) / 60000).round(),
           seen: viewers.contains(_uid),
           views: (j['views'] as num?)?.toInt() ?? viewers.length,
           viewers: viewers,
-          stickers: const [],
+          mediaScale: (j['mediaScale'] as num?)?.toDouble() ?? 1.0,
+          mediaDx: (j['mediaDx'] as num?)?.toDouble() ?? 0,
+          mediaDy: (j['mediaDy'] as num?)?.toDouble() ?? 0,
+          stickers: _stickersFromDb(j['stickers'] as List?),
         ));
       });
       if (items.isNotEmpty) {
@@ -285,6 +292,8 @@ class RzSync {
         ));
       }
     });
+    // Keep MY local items (full fidelity — RzStore copy) merged with the
+    // network's; local wins on id conflicts (it has the freshest framing).
     final mine = d.stories.where((g) => g.userId == d.currentUserId).toList();
     d.stories
       ..clear()
@@ -292,16 +301,45 @@ class RzSync {
     for (final g in mine) {
       final i = d.stories.indexWhere((x) => x.userId == g.userId);
       if (i >= 0) {
+        final netItems = d.stories[i].items;
+        final localIds = g.items.map((e) => e.id).toSet();
+        final merged = [...g.items, ...netItems.where((s) => !localIds.contains(s.id))];
         d.stories[i] = StoryGroup(
           userId: g.userId,
-          items: [...g.items, ...d.stories[i].items],
+          items: merged,
           allSeen: d.stories[i].allSeen,
-          closeFriendsOnly: d.stories[i].closeFriendsOnly,
+          closeFriendsOnly: d.stories[i].closeFriendsOnly || g.closeFriendsOnly,
         );
       } else {
         d.stories.add(g);
       }
     }
+  }
+
+  List<StorySticker> _stickersFromDb(List? raw) {
+    if (raw == null) return const [];
+    final out = <StorySticker>[];
+    for (final e in raw) {
+      if (e is! Map) continue;
+      final j = Map<String, dynamic>.from(e);
+      out.add(StorySticker(
+        type: StoryStickerType.values.firstWhere(
+            (t) => t.name == (j['type'] as String?),
+            orElse: () => StoryStickerType.poll),
+        question: j['question'] as String? ?? '',
+        options: (j['options'] as List?)?.cast<String>() ?? const [],
+        votes: ((j['votes'] as Map?)?.cast<String, dynamic>() ?? {})
+            .map((k, v) => MapEntry(k, (v as num).toInt())),
+        sliderValue: (j['sliderValue'] as num?)?.toInt() ?? 50,
+        emoji: j['emoji'] as String? ?? '🔥',
+        countdownEnds:
+            j['countdownEnds'] != null ? DateTime.tryParse(j['countdownEnds'] as String) : null,
+        link: j['link'] as String? ?? '',
+        location: j['location'] as String? ?? '',
+        mention: j['mention'] as String? ?? '',
+      ));
+    }
+    return out;
   }
 
   Future<void> _mergeChatIndex() async {
@@ -762,25 +800,61 @@ class RzSync {
         }
       });
 
+  /// FULL-FIDELITY story node: kind (text/photo/video), text, color,
+  /// music, stickers, framing (scale/dx/dy) — everything the composer
+  /// captured, so a merged-back story is exactly the story that was shared.
   Future<void> pushStory({
     required String ownerId,
     required String storyId,
+    StoryItem? item,
     required String? media,
     String? text,
     String? color,
     String? music,
-  }) =>
-      RzNodeDB.I.patch({
-        '${RzDbPaths.nStories}/$ownerId/$storyId': {
-          'kind': text != null && text.isNotEmpty ? 'text' : 'photo',
-          'media': media,
-          'text': text,
-          'color': color,
-          'music': music,
-          'ts': DateTime.now().millisecondsSinceEpoch,
-          'views': 0,
-        }
-      });
+  }) {
+    final full = item;
+    final kindText = full != null
+        ? full.type == StoryType.text
+        : (text != null && text.isNotEmpty);
+    return RzNodeDB.I.patch({
+      '${RzDbPaths.nStories}/$ownerId/$storyId': {
+        'kind': full != null
+            ? (full.type == StoryType.video
+                ? 'video'
+                : kindText
+                    ? 'text'
+                    : 'photo')
+            : (kindText ? 'text' : 'photo'),
+        'media': media,
+        'text': full?.text ?? text,
+        'color': full?.color.name ?? color,
+        'music': full?.music ?? music,
+        'audioPath': full?.audioPath,
+        'mediaScale': full?.mediaScale,
+        'mediaDx': full?.mediaDx,
+        'mediaDy': full?.mediaDy,
+        'stickers': full == null
+            ? null
+            : [
+                for (final s in full.stickers)
+                  {
+                    'type': s.type.name,
+                    'question': s.question,
+                    'options': s.options,
+                    'votes': s.votes,
+                    'sliderValue': s.sliderValue,
+                    'emoji': s.emoji,
+                    'countdownEnds': s.countdownEnds?.toIso8601String(),
+                    'link': s.link,
+                    'location': s.location,
+                    'mention': s.mention,
+                  }
+              ],
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'views': 0,
+      }
+    });
+  }
 
   Future<void> pushStorySeen(String ownerId, String storyId) =>
       RzNodeDB.I.patch({
@@ -821,7 +895,7 @@ class RzSync {
   }
 
   /// Push a chat message into the device DB AND route it over the mesh to
-  /// every member's 17-digit address.
+  /// every member's FLAREX address.
   Future<void> pushChatMessage({
     required String chatId,
     required List<String> members,

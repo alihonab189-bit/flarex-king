@@ -628,14 +628,35 @@ class ContentRepositoryImpl implements ContentRepository {
       DemoData.I.logActivity('Posted',
           caption.isEmpty ? 'New post' : caption.split('\n').first);
     }
-    // REAL publish: upload media → write the post for EVERYONE.
+    // REAL publish: images → 3GB chunk vault (durable vault:// refs, the
+    // local post is upgraded in place) → write the post for EVERYONE.
     if (RzSync.I.attached) {
       _cloud(() async {
         final cloudMedia = <MediaItem>[];
         for (final m in p.media) {
           var src = m.src;
-          if (m.type == 'image' && src.startsWith('/')) {
-            src = await RzSync.I.uploadImageFile(src) ?? src;
+          if (m.type == 'image' &&
+              src.startsWith('/') &&
+              !src.startsWith('vault://')) {
+            final ref = await RzSync.I.uploadImageFile(src);
+            if (ref != null && ref.isNotEmpty) {
+              src = ref;
+              final i =
+                  DemoData.I.posts.indexWhere((x) => x.id == p.id);
+              if (i >= 0) {
+                final pi = DemoData.I.posts[i].media
+                    .indexWhere((mm) => mm.src == m.src);
+                if (pi >= 0) {
+                  final media = [...DemoData.I.posts[i].media];
+                  media[pi] = MediaItem(
+                      type: media[pi].type,
+                      src: src,
+                      aspect: media[pi].aspect);
+                  DemoData.I.posts[i] =
+                      DemoData.I.posts[i].copyWith(media: media);
+                }
+              }
+            }
           }
           cloudMedia.add(MediaItem(type: m.type, src: src, aspect: m.aspect));
         }
@@ -676,16 +697,37 @@ class ContentRepositoryImpl implements ContentRepository {
       createdAtMs: DateTime.now().millisecondsSinceEpoch,
     );
     if (_demo) DemoData.I.reels.insert(0, r);
-    // REAL publish: video → Storage, cover → Storage/base64.
+    // REAL publish: video → 3GB chunk vault FIRST (durable vault:// ref,
+    // survives restarts — temp picker paths do not), cover next, then the
+    // network post. The local object is upgraded to the vault ref instantly
+    // so playback works forever, even with zero peers around.
     if (RzSync.I.attached) {
       _cloud(() async {
         String video = r.videoUrl ?? '';
         String cover = r.cover;
-        if (video.startsWith('/')) {
-          video = await RzSync.I.uploadVideoFile(video) ?? '';
+        if (video.startsWith('/') && !video.startsWith('vault://')) {
+          final ref = await RzSync.I.uploadVideoFile(video);
+          if (ref != null && ref.isNotEmpty) {
+            video = ref;
+            final i =
+                DemoData.I.reels.indexWhere((x) => x.id == r.id);
+            if (i >= 0) {
+              DemoData.I.reels[i] =
+                  DemoData.I.reels[i].copyWith(videoUrl: ref);
+            }
+          }
         }
-        if (cover.startsWith('/')) {
-          cover = await RzSync.I.uploadImageFile(cover) ?? cover;
+        if (cover.startsWith('/') && !cover.startsWith('vault://')) {
+          final cref = await RzSync.I.uploadImageFile(cover);
+          if (cref != null && cref.isNotEmpty) {
+            cover = cref;
+            final i =
+                DemoData.I.reels.indexWhere((x) => x.id == r.id);
+            if (i >= 0) {
+              DemoData.I.reels[i] =
+                  DemoData.I.reels[i].copyWith(cover: cref);
+            }
+          }
         }
         if (video.isEmpty) return; // no transport for video yet — stays local
         await RzSync.I.pushPost(

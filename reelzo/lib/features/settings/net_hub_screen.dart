@@ -17,7 +17,7 @@ import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
 
 /// FLAREX NET hub — the live control room of the offline mesh:
-///  • your permanent 17-digit node address
+///  • your permanent 16-digit node address
 ///  • discovered peers + direct links with real measured latency
 ///  • the 3GB chunk vault (usage, chunks, manifests)
 ///  • the smart router (DIRECT / RELAY / QUEUE decisions, path stats)
@@ -113,7 +113,7 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                 GestureDetector(
                   onTap: () {
                     Clipboard.setData(ClipboardData(text: nodeId));
-                    snackbar(context, '17-digit address copied');
+                    snackbar(context, '16-digit address copied');
                   },
                   child: Container(
                     width: double.infinity,

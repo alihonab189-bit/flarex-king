@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../models/user_model.dart' show RzUser;
 import '../../providers/auth_providers.dart';
 
 /// Animated splash — brand mark + session restore.
@@ -31,16 +32,26 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   Future<void> _decide() async {
-    // v3.0.1+ WATCHDOG: bootstrap gets a hard ceiling — the route decision
-    // ALWAYS fires, so the splash can never hang (even offline / locked).
+    // v4.1.0 ROUTE DECISION — the session must SETTLE before deciding.
+    // (The old code read a possibly-still-loading session after a timeout
+    // and bounced signed-in users back to the login screen.)
     try {
       await ref
           .read(bootstrapProvider.future)
           .timeout(const Duration(seconds: 6));
     } catch (_) {}
+    // Give the session itself its own settling window (it resolves fast —
+    // identity is fully offline in the device vault).
+    RzUser? session;
+    try {
+      session = await ref
+          .read(sessionProvider.future)
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      session = ref.read(sessionProvider).valueOrNull;
+    }
     await Future.delayed(const Duration(milliseconds: 900));
     if (!mounted) return;
-    final session = ref.read(sessionProvider).valueOrNull;
     if (session != null) {
       context.go('/home');
     } else {

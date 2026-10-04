@@ -1,13 +1,12 @@
 import '../../models/sports_model.dart';
 
-/// Seed sports schedule — IPL cricket, football (EPL/ISL/La Liga),
-/// Pro Kabaddi, Hockey. LIVE matches stream the demo broadcast feed;
-/// premium matches need a FLAREX KING Pro/Season plan, free matches are
-/// ad-supported. Scores tick live via sports_providers.
-const _vid1 =
-    'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4';
-const _vid2 =
-    'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4';
+/// FLAREX SPORTS BOARD — the built-in league schedule (cricket, football,
+/// kabaddi, hockey) that ships inside the app, so the sports hub is alive
+/// the moment you install — no internet, no seed users. Broadcast feeds are
+/// bundled FLAREX streams; EVERY match is FREE and ad-supported (ads-only
+/// monetization — no premium paywall anywhere in sports).
+const _vid1 = 'assets/demo/sports/ipl_csk_mi.mp4';
+const _vid2 = 'assets/demo/sports/ipl_rcb_kkr.mp4';
 
 final demoMatches = <SportsMatch>[
   // ── Cricket · IPL 2026 ──────────────────────────────────────────────
@@ -31,7 +30,7 @@ final demoMatches = <SportsMatch>[
     scoreB: '—',
     note: '16.2 ov · RRR 9.40',
     viewers: 284000,
-    premium: true,
+    premium: false, // ads-only — every match free
     videoUrl: _vid1,
     thumb: 'assets/demo/live/live_01.png',
   ),
@@ -88,7 +87,7 @@ final demoMatches = <SportsMatch>[
     status: MatchStatus.upcoming,
     startsInMins: 150,
     viewers: 8100,
-    premium: true,
+    premium: false, // ads-only — every match free
     videoUrl: _vid2,
     thumb: 'assets/demo/live/live_04.png',
   ),
@@ -125,7 +124,7 @@ final demoMatches = <SportsMatch>[
     scoreB: '1',
     note: "62' · Haaland 34' 58'",
     viewers: 156000,
-    premium: true,
+    premium: false, // ads-only — every match free
     videoUrl: _vid2,
     thumb: 'assets/demo/live/live_03.png',
   ),
@@ -166,7 +165,7 @@ final demoMatches = <SportsMatch>[
     startsInMins: 25,
     note: 'El Clásico 🇪🇸',
     viewers: 21400,
-    premium: true,
+    premium: false, // ads-only — every match free
     videoUrl: _vid2,
     thumb: 'assets/demo/live/live_04.png',
   ),

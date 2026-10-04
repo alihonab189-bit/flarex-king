@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -58,8 +59,29 @@ class AuthRepositoryImpl implements AuthRepository {
       }
     }
     if (signedIn) {
-      final me = await _loadMeOrBootstrap();
-      if (me != null) return me;
+      try {
+        final me = await _loadMeOrBootstrap();
+        if (me != null) return me;
+      } catch (e) {
+        // NEVER bounce a persisted identity to the login screen — degrade
+        // to a minimal offline profile; the engine self-heals in background.
+        debugPrint('restoreSession degraded: $e');
+        final uid = RzVault.I.uid;
+        final email = RzVault.I.email ?? '';
+        if (uid != null) {
+          final me = RzUser(
+            id: uid,
+            username: _deriveUsername(email),
+            name: _deriveName(email),
+            avatar: '',
+            email: email,
+          );
+          _adoptWithoutWipe(me);
+          unawaitedNet(RzSync.I.attach(uid));
+          _current = me;
+          return me;
+        }
+      }
     }
     // 2) ONE-TIME migration: v2.x/v3.x device-local account → vault account
     //    with the SAME email+password (identity preserved, zero servers).
@@ -70,6 +92,13 @@ class AuthRepositoryImpl implements AuthRepository {
 
   /// Load users/{nodeId}; if missing create a minimal REAL profile so the
   /// account exists on the mesh.
+  ///
+  /// v4.1.0 SESSION CONTRACT:
+  ///  • The session resolves the moment the identity is verified — the mesh
+  ///    engine boots in the BACKGROUND and can never delay or break login.
+  ///  • Returning to the SAME account keeps every locally restored post,
+  ///    reel, story and chat (no wipe) — this is what fixed "uploads vanish
+  ///    after restart" and "login screen comes back".
   Future<RzUser?> _loadMeOrBootstrap() async {
     final uid = RzVault.I.uid;
     if (uid == null) return null;
@@ -86,7 +115,7 @@ class AuthRepositoryImpl implements AuthRepository {
       username = _deriveUsername(email);
       name = _deriveName(email);
       final ok = await RzSync.I.claimUsername(username, uid);
-      if (!ok) username = '${username}_${uid.substring(12, 16)}';
+      if (!ok) username = '${username}_${uid.substring(uid.length - 4)}';
       await RzNodeDB.I.put('${RzDbPaths.nUsers}/$uid', {
         'uid': uid,
         'nodeId': uid,
@@ -107,10 +136,39 @@ class AuthRepositoryImpl implements AuthRepository {
       avatar: avatar,
       email: email,
     );
-    DemoData.I.adoptRealUser(me);
-    await RzSync.I.attach(uid);
+    _adoptWithoutWipe(me);
+    // Mesh attach AFTER the session is usable — and never let a bind
+    // hiccup bubble into the login flow.
+    try {
+      await RzSync.I.attach(uid);
+    } catch (e) {
+      debugPrint('attach deferred: $e');
+      unawaitedNet(RzSync.I.attach(uid));
+    }
     _current = me;
     return me;
+  }
+
+  /// Adopt the real identity WITHOUT destroying restored local content.
+  /// A wipe only happens when the identity actually CHANGED (different
+  /// account) or the restored state belongs to a legacy/demo id.
+  void _adoptWithoutWipe(RzUser me) {
+    final d = DemoData.I;
+    final sameAccount =
+        d.currentUserId == me.id && d.users.any((u) => u.id == me.id);
+    if (sameAccount) {
+      // Refresh the profile card in place; keep posts/reels/stories/chats.
+      final i = d.users.indexWhere((u) => u.id == me.id);
+      if (i >= 0) {
+        d.users[i] = d.users[i].copyWith(
+          username: me.username,
+          name: me.name,
+          email: me.email,
+        );
+      }
+      return;
+    }
+    d.adoptRealUser(me);
   }
 
   Future<Map<String, dynamic>?> _safeUserNode(String uid) async {

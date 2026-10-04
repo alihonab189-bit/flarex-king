@@ -55,6 +55,7 @@ flutter:
     - assets/demo/posts/
     - assets/demo/reels/
     - assets/demo/live/
+    - assets/demo/sports/
     - assets/demo/highlights/
     - assets/music/
   fonts:

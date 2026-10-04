@@ -13,6 +13,7 @@ import '../services/rz_status.dart';
 import 'auth_repository.dart' show AppLatency;
 import 'content_repository.dart' show SocialRepository;
 import '../../providers/settings_providers.dart';
+import '../../widgets/rz_media.dart' show RzMediaImage;
 
 /// Fire-and-forget cloud write.
 void _cloudN(Future<void> f) {
@@ -226,7 +227,6 @@ class StoriesRepository {
   }
 
   Future<StoryItem> addStory(StoryItem item, {bool closeFriendsOnly = false}) async {
-    await Future.delayed(AppLatency.medium);
     final me = DemoData.I.currentUserId;
     final idx = DemoData.I.stories.indexWhere((g) => g.userId == me);
     if (idx >= 0) {
@@ -243,24 +243,52 @@ class StoriesRepository {
               items: [item],
               closeFriendsOnly: closeFriendsOnly));
     }
-    // REAL story → the whole network sees it for 24h.
+    // REAL story → the whole network sees it for 24h. The media is
+    // vault-published FIRST (durable vault:// ref — temp picker paths die
+    // across restarts) and the local story is upgraded in place, so the
+    // story the user just shared is still visible after 100 restarts.
     if (RzSync.I.attached) {
       _cloudN(() async {
         String? media = item.media;
-        if (media != null && media.startsWith('/')) {
-          media = await RzSync.I.uploadImageFile(media) ?? media;
+        if (media != null &&
+            media.startsWith('/') &&
+            !media.startsWith('vault://')) {
+          final isVideo = item.type == StoryType.video ||
+              RzMediaImage.isVideo(media);
+          final ref = isVideo
+              ? await RzSync.I.uploadVideoFile(media)
+              : await RzSync.I.uploadImageFile(media);
+          if (ref != null && ref.isNotEmpty) {
+            media = ref;
+            _upgradeLocalStoryMedia(me, item.id, ref);
+          }
         }
         await RzSync.I.pushStory(
           ownerId: me,
           storyId: item.id,
+          item: item,
           media: media,
-          text: item.text,
-          color: item.color.name,
-          music: item.music,
         );
       }());
     }
     return item;
+  }
+
+  /// Swap a story's local media path for its durable vault:// ref.
+  void _upgradeLocalStoryMedia(
+      String ownerId, String storyItemId, String ref) {
+    for (var i = 0; i < DemoData.I.stories.length; i++) {
+      final g = DemoData.I.stories[i];
+      if (g.userId != ownerId) continue;
+      for (var k = 0; k < g.items.length; k++) {
+        if (g.items[k].id == storyItemId) {
+          DemoData.I.stories[i] = g.copyWith(
+            items: [...g.items]..[k] = g.items[k].copyWith(media: ref),
+          );
+          return;
+        }
+      }
+    }
   }
 
   /// Toggle the whole story group between everyone / close friends.

@@ -15,7 +15,7 @@ import 'rz_paths.dart';
 /// no server: passwords are stored as salted, iterated SHA-256 chains and
 /// never in plain text; a one-time recovery code (minted at signup) is the
 /// only way back into an account whose password is lost. Every account owns
-/// a permanent 17-digit FLAREX address ([RzId]) which the mesh uses as its
+/// a permanent FLAREX address ([RzId]) which the mesh uses as its
 /// routing destination.
 class RzVault {
   RzVault._();
@@ -65,7 +65,7 @@ class RzVault {
       'salt': salt,
       'hash': _chainHash(password, salt),
       'nodeId': nodeId,
-      'uid': nodeId, // the 17-digit address IS the user id
+      'uid': nodeId, // the FLAREX address IS the user id
       'recoveryHash': _chainHash(recovery, salt),
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
@@ -95,17 +95,37 @@ class RzVault {
   }
 
   /// Restore the persisted session (instant, fully offline).
+  ///
+  /// SELF-HEALING: a persisted identity (uid+email on this device) is the
+  /// source of truth for "was I signed in". The vault record lookup is only
+  /// used to refresh the nodeId — if it misses (DB still opening, first-run
+  /// compaction, etc.) we KEEP the session instead of destroying it. The
+  /// profile node is re-created automatically by the auth bootstrap, so the
+  /// user never bounces back to the login screen.
   Future<bool> restore() async {
     final p = await SharedPreferences.getInstance();
-    final uid = p.getString('rz_vault_uid');
+    var uid = p.getString('rz_vault_uid');
     final email = p.getString('rz_vault_email');
-    if (uid == null || email == null || !RzId.valid(uid)) return false;
-    final rec = await _accountRecord(email);
-    if (rec == null) {
-      await clearPersisted();
-      return false;
+    if (uid == null || email == null) return false;
+    // 16-digit (current) or 17-digit (legacy v4.0.x) addresses are valid.
+    if (!RzId.valid(uid)) return false;
+    Map<String, dynamic>? rec;
+    try {
+      rec = await _accountRecord(email);
+    } catch (_) {
+      rec = null; // transient DB state — keep the session anyway
     }
-    _absorb('${rec['nodeId'] ?? rec['uid']}', email);
+    if (rec == null) {
+      // Record miss: adopt the persisted identity as-is (self-heal).
+      _absorb(uid, email);
+      return isSignedIn;
+    }
+    final nodeId = '${rec['nodeId'] ?? rec['uid']}';
+    if (RzId.valid(nodeId) && nodeId != uid) {
+      uid = nodeId; // follow the vault's canonical nodeId
+      await p.setString('rz_vault_uid', uid);
+    }
+    _absorb(uid, email);
     return isSignedIn;
   }
 
@@ -232,7 +252,7 @@ class RzVault {
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join();
 
-  /// Mint a 17-digit address that is unique across the local vault AND the
+  /// Mint a FLAREX address that is unique across the local vault AND the
   /// mesh peer history.
   Future<String> _mintUniqueNodeId() async {
     for (var attempt = 0; attempt < 12; attempt++) {
@@ -251,7 +271,7 @@ class RzVault {
       if (clashPeers is Map && clashPeers.containsKey(id)) continue;
       return id;
     }
-    return RzId.mint(); // 17 digits of space make this effectively unique
+    return RzId.mint(); // 16 digits of space make this effectively unique
   }
 
   static String friendly(String code) => switch (code) {

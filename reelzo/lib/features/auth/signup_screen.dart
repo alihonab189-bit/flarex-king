@@ -67,7 +67,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         return;
       }
       if (mounted) {
-        // FLAREX NET: reveal the permanent 17-digit address + the one-time
+        // FLAREX NET: reveal the permanent 16-digit address + the one-time
         // recovery code BEFORE entering the app. Written down once = safe.
         final nodeId = RzVault.I.nodeId ?? '';
         final code = RzVault.lastRecoveryCode ?? '';
@@ -88,7 +88,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                    'This 17-digit address is your permanent identity on FLAREX NET — peers reach you by it, fully offline.',
+                    'This 16-digit address is your permanent identity on FLAREX NET — peers reach you by it, fully offline.',
                     style: TextStyle(
                         color: RzColors.textSecondary, fontSize: 12.5)),
                 const SizedBox(height: 12),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
@@ -31,6 +32,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _error;
   String? _expectedOtp; // the generated verification code
 
+  // ── FLAREX DIRECT AGREEMENT ─────────────────────────────────────────
+  // FLAREX KING reserves 3GB of device storage for its media vault. Every
+  // user ticks this agreement once at login — it is PERMANENT (persisted
+  // on this device, no way to switch it off, no passwords involved).
+  static const _directKey = 'rz_flarex_direct_v1';
+  bool _direct = false;
+  bool _directLocked = false; // already agreed on this device before
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDirect();
+  }
+
+  Future<void> _loadDirect() async {
+    final p = await SharedPreferences.getInstance();
+    final agreed = p.getBool(_directKey) ?? false;
+    if (!mounted) return;
+    setState(() {
+      _directLocked = agreed;
+      _direct = agreed; // once agreed, it can never be unticked
+    });
+  }
+
+  Future<void> _agreeDirect(bool v) async {
+    if (_directLocked && !v) return; // permanent agreement
+    setState(() => _direct = v);
+    if (v) {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(_directKey, true);
+      _directLocked = true;
+    }
+  }
+
   @override
   void dispose() {
     _email.dispose();
@@ -41,6 +76,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (!_direct) {
+      setState(() =>
+          _error = 'Agree to FLAREX Direct to continue');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -336,6 +376,53 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             color: RzColors.danger, fontSize: 12.5)),
                   ],
                   const SizedBox(height: 14),
+
+                  // ── FLAREX DIRECT AGREEMENT (permanent, no passwords) ──
+                  GestureDetector(
+                    onTap: () => _agreeDirect(!_direct),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: _direct
+                            ? RzColors.success.withValues(alpha: 0.08)
+                            : RzColors.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: _direct
+                                ? RzColors.success.withValues(alpha: 0.45)
+                                : RzColors.stroke),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            _direct
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            size: 20,
+                            color: _direct
+                                ? RzColors.success
+                                : RzColors.textTertiary,
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'FLAREX Direct — I agree that FLAREX KING '
+                              'reserves 3GB of my device storage for its '
+                              'secure media vault. This agreement is '
+                              'permanent and cannot be turned off.',
+                              style: TextStyle(
+                                  fontFamily: ReelzoTheme.fontFamily,
+                                  color: RzColors.textSecondary,
+                                  fontSize: 11.5,
+                                  height: 1.45),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   GradientButton(
                     label: _usePhone && !_otpSent ? 'Send OTP' : 'Log in',
                     loading: _busy,

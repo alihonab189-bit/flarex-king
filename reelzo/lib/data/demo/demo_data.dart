@@ -142,7 +142,7 @@ class DemoData {
     if (activityLog.length > 200) activityLog.removeLast();
   }
 
-  /// The signed-in REAL account (17-digit FLAREX address). Empty when logged out.
+  /// The signed-in REAL account (16-digit FLAREX address). Empty when logged out.
   String currentUserId = '';
 
   RzUser get me {

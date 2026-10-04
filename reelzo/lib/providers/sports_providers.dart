@@ -3,16 +3,17 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/demo/demo_data.dart';
+import '../data/demo/demo_sports.dart';
 import '../models/live_model.dart';
 import '../models/sports_model.dart';
 
-/// Sports hub — 100% REAL state.
+/// Sports hub — the FLAREX SPORTS BOARD + REAL user streams.
 ///
-/// There are NO simulated fixtures/scores anywhere (the old build evolved
-/// fake cricket/football scores with an RNG — that is gone). What you see:
-///  • REAL live sports streams published by real users on FLAREX
-///    (Go Live → category Sports/Cricket/Football/Kabaddi…)
-///  • Match fixtures return when real league organizers onboard.
+///  • The built-in league board (IPL / EPL / ISL / La Liga / PKL / HIL)
+///    ships with the app — fixtures are always there, every match FREE
+///    and ad-supported (ads-only, no premium paywall).
+///  • REAL live sports streams published by users (Go Live → category
+///    Sports/Cricket/Football/Kabaddi…) ride the mesh like any live.
 final sportsLiveProvider = Provider<List<LiveSession>>((ref) {
   const sportsCats = {'Sports', 'Cricket', 'Football', 'Kabaddi', 'Hockey', 'IPL'};
   final lives = DemoData.I.lives
@@ -22,9 +23,8 @@ final sportsLiveProvider = Provider<List<LiveSession>>((ref) {
   return lives;
 });
 
-/// Legacy provider kept for the score-strip widgets: with no fake fixtures
-/// this is intentionally an EMPTY, honest list.
-final sportsProvider = Provider<List<SportsMatch>>((ref) => const []);
+/// The FLAREX sports board — fixtures, scores and broadcast entries.
+final sportsProvider = Provider<List<SportsMatch>>((ref) => demoMatches);
 
-/// Watch access — every real match stream is FREE (ad-supported).
+/// Watch access — every match on FLAREX is FREE (ad-supported, ads-only).
 bool canWatchMatch(SportsMatch match, bool isPremium) => !match.premium || isPremium;

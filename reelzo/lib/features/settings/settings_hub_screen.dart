@@ -72,7 +72,7 @@ class SettingsHubScreen extends ConsumerWidget {
           _NavTile(
               icon: Icons.hub_outlined,
               label: 'FLAREX NET — mesh, vault & router',
-              sub: '17-digit address · peers · 3GB vault · AI routing',
+              sub: '16-digit address · peers · 3GB vault · AI routing',
               onTap: () => context.push('/net')),
 
           _Group('Account settings'),

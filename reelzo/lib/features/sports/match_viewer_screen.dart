@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' show cos, sin;
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../../core/utils/formatters.dart';
 import '../../models/reel_ad_catalog.dart';
 import '../../models/sports_model.dart';
 import '../../data/demo/demo_data.dart';
+import '../../data/services/rz_chunk_vault.dart';
 import '../../data/services/rz_paths.dart';
 import '../../data/services/rz_node_db.dart';
 import '../../data/services/rz_sync.dart';
@@ -124,7 +126,23 @@ class _MatchViewerScreenState extends ConsumerState<MatchViewerScreen>
   Future<void> _initVideo() async {
     final m = _matchOf(ref.read(sportsProvider));
     try {
-      final ctl = VideoPlayerController.networkUrl(Uri.parse(m.videoUrl));
+      // Bundled FLAREX broadcast streams play from ASSETS — the board works
+      // fully offline. vault:// refs (user-hosted matches) reassemble from
+      // the 3GB chunk vault; anything else falls back to network.
+      VideoPlayerController ctl;
+      if (m.videoUrl.startsWith('assets/')) {
+        ctl = VideoPlayerController.asset(m.videoUrl);
+      } else if (m.videoUrl.startsWith('vault://')) {
+        final path = await RzChunkVault.I
+            .resolveToFile(m.videoUrl.substring('vault://'.length));
+        if (path == null) {
+          if (mounted) setState(() => _videoFailed = true);
+          return;
+        }
+        ctl = VideoPlayerController.file(File(path));
+      } else {
+        ctl = VideoPlayerController.networkUrl(Uri.parse(m.videoUrl));
+      }
       await ctl.initialize();
       ctl.setLooping(true);
       await ctl.play();

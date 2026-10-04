@@ -26,6 +26,7 @@ class RzNodeDB {
   IOSink? _journalSink;
   int _journalOps = 0;
   bool _opened = false;
+  Future<void>? _opening; // single-flight: concurrent callers share one open
   Timer? _compactTimer;
 
   // ── Live listeners ─────────────────────────────────────────────────────
@@ -35,8 +36,15 @@ class RzNodeDB {
   bool get isOpen => _opened;
 
   // ── OPEN / CLOSE ───────────────────────────────────────────────────────
-  Future<void> open() async {
-    if (_opened) return;
+  /// Single-flight open: every concurrent caller awaits the SAME open
+  /// future. (Without this, a boot-time race reset _root mid-restore and
+  /// leaked duplicate sinks/compaction timers.)
+  Future<void> open() {
+    if (_opened) return Future.value();
+    return _opening ??= _openNow().whenComplete(() => _opening = null);
+  }
+
+  Future<void> _openNow() async {
     final docs = await getApplicationDocumentsDirectory();
     final dir = Directory('${docs.path}/flarex_db');
     if (!dir.existsSync()) dir.createSync(recursive: true);
@@ -83,6 +91,8 @@ class RzNodeDB {
   }
 
   Future<void> _compact(File snapFile) async {
+    if (_compacting) return; // never overlap snapshot + journal truncation
+    _compacting = true;
     try {
       await _journalSink?.flush();
       final tmp = File('${snapFile.path}.tmp');
@@ -90,8 +100,12 @@ class RzNodeDB {
       await tmp.rename(snapFile.path);
       await _journalFile?.writeAsString('', mode: FileMode.write);
       _journalOps = 0;
-    } catch (_) {}
+    } catch (_) {} finally {
+      _compacting = false;
+    }
   }
+
+  bool _compacting = false;
 
   Future<void> close() async {
     _compactTimer?.cancel();

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'rz_chunk_vault.dart';
 import 'rz_crypto.dart';
 import 'rz_node_db.dart';
+import 'rz_id.dart';
 import 'rz_paths.dart';
 import 'rz_router.dart';
 
@@ -17,7 +18,7 @@ import 'rz_router.dart';
 /// each other on the local network and become one distributed system:
 ///
 ///  DISCOVERY  UDP broadcast beacons on :47777 (every 3s) announce the
-///             node — name, handle, 17-digit address, TCP port.
+///             node — name, handle, FLAREX address, TCP port.
 ///  LINKS      Direct TCP connections on :47778. Newline-JSON envelopes
 ///             with a per-link key handshake.
 ///  GOSSIP     On every link open (and each 30s cycle) peers exchange
@@ -145,7 +146,7 @@ class RzMesh {
         final j = jsonDecode(utf8.decode(dg.data));
         if (j is! Map || j['t'] != 'beacon') return;
         final id = '${j['id'] ?? ''}';
-        if (id == _myId || id.length != 17) return;
+        if (id == _myId || !RzId.valid(id)) return;
         final ip = dg.address.address;
         _upsertPeer(id, ip, (j['tcp'] ?? dataPort) as int,
             name: '${j['name'] ?? ''}', handle: '${j['handle'] ?? ''}');
@@ -299,7 +300,7 @@ class RzMesh {
     switch (t) {
       case 'hello':
         final id = from;
-        if (id.length != 17 || id == _myId) {
+        if (!RzId.valid(id) || id == _myId) {
           await link.kill();
           return;
         }
@@ -337,7 +338,7 @@ class RzMesh {
       case 'welcome':
         final prof = (j['profile'] as Map?) ?? {};
         final id = from;
-        if (id.length == 17 && id != _myId) {
+        if (RzId.valid(id) && id != _myId) {
           link.peerId = id;
           link.handshook = true;
           _links[id] = link;
@@ -488,7 +489,7 @@ class RzMesh {
     final myUsers = RzNodeDB.I.peek(RzDbPaths.nUsers);
     theirUsers.forEach((id, ts) {
       final cur = myUsers is Map ? myUsers['$id'] : null;
-      if (cur == null && '$id'.length == 17) want.add('users/$id');
+      if (cur == null && RzId.valid('$id')) want.add('users/$id');
     });
     // Media manifests — check which we don't hold, request their chunks.
     final theirMedia = (j['media'] as List?) ?? [];
@@ -617,7 +618,7 @@ class RzMesh {
   File? _chunkFile(String hash) => _chunkFileHook?.call(hash);
 
   // ── ROUTED TRANSPORT (chat / calls / frames) ───────────────────────────
-  /// Send an envelope to a 17-digit destination through the mesh.
+  /// Send an envelope to a FLAREX address through the mesh.
   /// Returns true when it left the device (ack is separate).
   Future<bool> sendTo(String destNodeId, Map<String, dynamic> envelope,
       {bool heavyPayload = false}) async {
