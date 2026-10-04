@@ -800,3 +800,19 @@ Work Log:
 
 Stage Summary:
 - v3.2.0 delivered: every simulated/fake/demo layer found by audit is now real or honestly empty. Live = real video + real counts + real gifts. Audio rooms = real audio transport. Marketplace/events/rooms = network surfaces. Analytics/wallet = zero invented numbers.
+
+---
+Task ID: 30
+Agent: main (Super Z)
+Task: User demand — NO Firebase at all ("konu doroner firebase database bucket thakbena"), app's OWN database system, fully offline, mesh-network behaviour, 3GB auto-allocated chunked reel vault on every install, smart AI routing for chat/audio/video calls, 17-digit unique address per user. Ship v4.0.0 "FLAREX NET".
+
+Work Log:
+- Audited v3.2.0 state (toolchain intact this time, 3.1G free). Cloud API surface mapped: CloudAuth(REST), CloudDb(RTDB), CloudSync(49 self-refs + 6 repos), FirebaseService(boot/presence/demoMode gate), firebase_options (already stub).
+- DESIGN v4.0.0 FLAREX NET (all pure Dart, zero Firebase, zero internet):
+  1. RzNodeDB — own embedded database engine (journal+snapshot persistence, path tree, per-path live streams) replacing CloudDb 1:1
+  2. RzVault — device-local account vault (salted iterated SHA-256, recovery-code reset, 17-digit nodeId = uid) replacing CloudAuth
+  3. RzChunkVault — 3GB quota chunk vault (1MB SHA-256 content-addressed chunks, manifests, LRU) replacing Storage/base64 media
+  4. RzMesh — REAL mesh: UDP broadcast discovery :47777 + TCP gossip :47778 + envelope relay (TTL, dedupe, ACK, store-and-forward outbox)
+  5. RzRouter — smart routing: DIRECT/RELAY/QUEUE decisions, RTT probes + EWMA link quality, Dijkstra hop paths, decision log
+  6. RzSync — same public API as CloudSync, backed by RzNodeDB+RzMesh (repos keep working)
+- Strategy: facade replacement with same method names; sed rewire of 17 files; delete cloud_*/firebase files; no fake seeds (world = own content + mesh peers).
