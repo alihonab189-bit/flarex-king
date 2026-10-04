@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../data/services/rz_agent.dart';
 import '../../data/services/rz_chunk_vault.dart';
 import '../../data/services/rz_id.dart';
 import '../../data/services/rz_mesh.dart';
@@ -52,6 +53,7 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
     final mesh = RzMesh.I;
     final router = RzRouter.I;
     final vault = RzChunkVault.I;
+    final agent = RzAgent.I;
     final peers = mesh.peerList;
 
     return Scaffold(
@@ -323,6 +325,124 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
           ),
           const SizedBox(height: 14),
 
+          // ── SMART AI AGENT ──────────────────────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.psychology_alt_outlined,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    const Text('SMART AI AGENT',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                    const Spacer(),
+                    Text(agent.running ? 'ACTIVE' : 'STANDBY',
+                        style: TextStyle(
+                            color: agent.running
+                                ? const Color(0xFF4ADE80)
+                                : RzColors.textTertiary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _agentStat('CYCLES', '${agent.cycles}'),
+                    const SizedBox(width: 18),
+                    _agentStat('HEALS', '${agent.heals}'),
+                    const SizedBox(width: 18),
+                    _agentStat('PREFETCH', '${agent.prefetches}'),
+                    const SizedBox(width: 18),
+                    _agentStat('DELIVERED', '${agent.deliveries}'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (agent.decisions.isEmpty)
+                  Text(
+                    'The agent watches every link, repairs the chain, prefetches media before you open it and reroutes around slow paths — automatically.',
+                    style: TextStyle(
+                        color: RzColors.textTertiary,
+                        fontSize: 11, height: 1.45),
+                  )
+                else
+                  ...agent.decisions.take(4).map((d) => Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(d,
+                            style: TextStyle(
+                                color: RzColors.textTertiary,
+                                fontSize: 10.5,
+                                height: 1.4,
+                                fontFamily: 'monospace')),
+                      )),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── FLAREX STORAGE GRID ─────────────────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.dns_outlined,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    const Text('FLAREX STORAGE GRID',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                    const Spacer(),
+                    Text('${mesh.gridDevices} DEVICES',
+                        style: const TextStyle(
+                            color: RzColors.accent,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _fmtGb(mesh.poolQuotaBytes),
+                  style: const TextStyle(
+                      color: RzColors.textPrimary,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.5),
+                ),
+                Text(
+                  'combined pool · ${_fmtGb(mesh.poolUsedBytes)} in use. Every device contributes its own vault (yours: ${(vault.quotaBytes / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB) — the more users join, the bigger the network becomes.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 11, height: 1.45),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _agentStat('LIVE SPEED',
+                        '${(mesh.throughputBps / (1024 * 1024)).toStringAsFixed(1)} MB/s'),
+                    const SizedBox(width: 18),
+                    _agentStat('SENT', _fmtSize(mesh.bytesOut)),
+                    const SizedBox(width: 18),
+                    _agentStat('RECEIVED', _fmtSize(mesh.bytesIn)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
           // ── 3GB VAULT ───────────────────────────────────────────────
           _Card(
             child: Column(
@@ -390,8 +510,8 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
           ),
           const SizedBox(height: 20),
           Text(
-            'FLAREX NET v4.0 — no Firebase, no servers, no internet. '
-            'Your database, your vault, your mesh.',
+            'FLAREX NET v4.2 — no Firebase, no servers, no internet. '
+            'Your database, your vault, your mesh, your AI agent.',
             textAlign: TextAlign.center,
             style: TextStyle(
                 color: RzColors.textTertiary,
@@ -401,6 +521,40 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
         ],
       ),
     );
+  }
+
+  // ── v4.2.0 panel helpers ────────────────────────────────────────────
+  Widget _agentStat(String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value,
+              style: const TextStyle(
+                  color: RzColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: TextStyle(
+                  color: RzColors.textTertiary,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.1)),
+        ],
+      );
+
+  String _fmtGb(int bytes) {
+    final gb = bytes / (1024 * 1024 * 1024);
+    if (gb >= 100) return '${gb.toStringAsFixed(0)} GB';
+    if (gb >= 1) return '${gb.toStringAsFixed(1)} GB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
+  }
+
+  String _fmtSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)}MB';
+    }
+    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)}KB';
+    return '${bytes}B';
   }
 
   Future<void> _addPeerDialog(BuildContext context) async {
