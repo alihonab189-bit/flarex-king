@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/demo/demo_data.dart';
+import '../data/demo/demo_social.dart' show ScheduledPost;
 import '../models/app_notification.dart';
 import '../models/post_model.dart';
 import '../models/story_model.dart';

@@ -115,6 +115,13 @@ class LiveRoomNotifier extends FamilyNotifier<LiveRoomState, String> {
     );
   }
 
+  /// Optimistic local render + real cloud fan-out (via the repo).
+  void sendComment(String text) =>
+      ref.read(liveRepoProvider).sendComment(arg, text);
+
+  /// Local burst + real atomic cloud increment (via the repo).
+  void sendHeart() => ref.read(liveRepoProvider).sendHeart(arg);
+
   /// REAL gift economy: 1) spend MY coins (false → insufficient — the UI
   /// shows a top-up prompt), 2) the repo increments the session's shared
   /// giftEarnings on the cloud node, 3) the HOST device hears the change

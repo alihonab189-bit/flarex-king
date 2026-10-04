@@ -794,8 +794,12 @@ class CloudSync {
     });
   }
 
-  Future<void> pushLiveEnd() =>
-      CloudDb.instance.remove('${CloudConfig.nLives}/$_uid');
+  Future<void> pushLiveEnd() async {
+    // Session gone + frames gone — no stale stream data left behind.
+    await CloudDb.instance.remove('${CloudConfig.nLives}/$_uid');
+    await CloudDb.instance
+        .remove('${CloudConfig.nLiveFrames}/live_$_uid');
+  }
 
   Future<void> pushLiveViewers(String hostUid, int viewers) =>
       CloudDb.instance.put('${CloudConfig.nLives}/$hostUid/viewers', viewers);

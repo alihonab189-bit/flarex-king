@@ -29,6 +29,7 @@ dependencies:
   visibility_detector: ^0.4.0+2
   record: ^5.1.2
   http: ^1.2.2
+  image: ^4.10.1
 
 dependency_overrides:
   # 2.3.x uses JNI (requires NDK); 2.2.x uses platform channels — same API.

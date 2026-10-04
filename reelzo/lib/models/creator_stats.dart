@@ -70,9 +70,6 @@ class AudienceBreakdown {
     required this.topCities,
     required this.activeHours,
   });
-
-,
-      );
 }
 
 /// Monetization wallet — persisted & mutable (gifts add, payouts deduct).

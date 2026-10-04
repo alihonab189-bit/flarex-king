@@ -1,15 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:camera/camera.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image/image.dart' as im;
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
+import '../../data/services/cloud_config.dart';
+import '../../data/services/cloud_db.dart';
+import '../../data/services/cloud_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/live_providers.dart';
 import '../../providers/reels_providers.dart';
@@ -38,16 +45,95 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
   // Local guest-request state — flips the pill to 'Requested ✓'.
   bool _requested = false;
 
+  // ── REAL live video transport ──
+  //  Host: captures real camera frames and streams them to the cloud node
+  //        (480px JPEG @ ~2.5s cadence — watchable, network-friendly).
+  //  Viewers: subscribe to that node and render every arriving frame.
+  Timer? _hostPump;
+  bool _capturing = false;
+  RtdbSubscription? _frameSub;
+  Uint8List? _frame;
+  int _frameTs = 0;
+
   @override
   void initState() {
     super.initState();
     // No ambient theatre — the room notifier wires the REAL cloud streams
     // (comments, hearts, viewers, gifts) the moment it builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final isMine =
+          ref.read(liveRoomProvider(widget.id)).session.hostId ==
+              DemoData.I.currentUserId;
+      if (isMine) {
+        _startHostPump();
+      } else {
+        _subscribeFrames();
+      }
+    });
+  }
+
+  /// HOST — periodic frame capture → downscale → cloud push.
+  void _startHostPump() {
+    _hostPump?.cancel();
+    _hostPump = Timer.periodic(const Duration(milliseconds: 2500), (_) {
+      _captureAndPush();
+    });
+  }
+
+  Future<void> _captureAndPush() async {
+    if (_capturing || !mounted) return;
+    final cam = ref.read(liveCameraProvider);
+    if (cam == null || !cam.value.isInitialized) return;
+    _capturing = true;
+    try {
+      final xfile = await cam.takePicture();
+      final bytes = await File(xfile.path).readAsBytes();
+      try {
+        await File(xfile.path).delete();
+      } catch (_) {}
+      final decoded = im.decodeJpg(bytes);
+      if (decoded != null) {
+        final small = decoded.width > 480
+            ? im.copyResize(decoded, width: 480)
+            : decoded;
+        final jpg = im.encodeJpg(small, quality: 45);
+        await CloudSync.I
+            .pushLiveFrame(widget.id, base64Encode(jpg))
+            .timeout(const Duration(seconds: 8));
+      }
+    } catch (_) {
+      // Frame skipped — the next tick retries. Never blocks the host.
+    } finally {
+      _capturing = false;
+    }
+  }
+
+  /// VIEWER — live subscription to the host's frame node.
+  void _subscribeFrames() {
+    _frameSub?.cancel();
+    _frameSub = CloudDb.instance
+        .listen('${CloudConfig.nLiveFrames}/${widget.id}', onSnapshot: (v) {
+      if (v is! Map || !mounted) return;
+      final b64 = '${v['b64'] ?? ''}';
+      final ts = (v['ts'] as num?)?.toInt() ?? 0;
+      if (b64.isEmpty || ts <= _frameTs) return;
+      try {
+        final bytes = base64Decode(b64);
+        setState(() {
+          _frame = bytes;
+          _frameTs = ts;
+        });
+      } catch (_) {}
+    });
   }
 
   @override
   void dispose() {
-    // Host live: release the camera handed over by the go-live setup.
+    // Host live: stop the frame pump + release the camera handed over by
+    // the go-live setup. Viewer: drop the frame subscription.
+    _hostPump?.cancel();
+    _frameSub?.cancel();
     final cam = ref.read(liveCameraProvider);
     if (cam != null) {
       cam.dispose();
@@ -105,11 +191,21 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // "Stream" — host sees their REAL camera; viewers see the cover
+          // REAL live video — the host streams actual camera frames to the
+          // cloud; remote viewers render every arriving frame. Host sees
+          // their own live preview; a cover/placeholder shows before the
+          // first frame arrives.
           if (isMine && ref.watch(liveCameraProvider) != null)
             CameraPreview(ref.watch(liveCameraProvider)!)
+          else if (_frame != null)
+            Image.memory(_frame!, fit: BoxFit.cover, gaplessPlayback: true)
           else
-            Image.asset(room.session.thumbnail, fit: BoxFit.cover),
+            Container(
+              color: RzColors.surfaceHigh,
+              alignment: Alignment.center,
+              child: const Text('Starting stream…',
+                  style: TextStyle(color: Colors.white70, fontSize: 13)),
+            ),
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
