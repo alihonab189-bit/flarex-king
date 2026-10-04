@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,42 +7,158 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
+import '../../data/services/cloud_sync.dart';
 import '../../widgets/app_avatar.dart';
 
-/// Audio Rooms discover — live spaces, scheduled rooms, topic filters.
-class AudioRoomsScreen extends StatelessWidget {
+/// Audio Rooms discover — REAL live rooms from the network (cloud-synced),
+/// plus a genuine create flow. No bundled demo rooms.
+class AudioRoomsScreen extends ConsumerWidget {
   const AudioRoomsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final live = DemoSocial.audioRooms.where((r) => r.live).toList();
-    final scheduled = DemoSocial.audioRooms.where((r) => !r.live).toList();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rooms = DemoData.I.cloudRooms;
+    final live = rooms.where((r) => r.live).toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Audio rooms')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 6, 16, 12),
-            child: Text('Live conversations happening now — grab a seat 🎙️',
-                style: TextStyle(
-                    fontSize: 13, color: RzColors.textSecondary)),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _createSheet(context, ref),
+        icon: const Icon(Icons.podcasts_rounded, size: 20),
+        label: const Text('Start a room',
+            style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: rooms.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.podcasts_rounded,
+                      size: 44, color: RzColors.textTertiary),
+                  const SizedBox(height: 12),
+                  const Text('No live rooms right now',
+                      style: TextStyle(
+                          fontFamily: ReelzoTheme.fontFamily,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: RzColors.textPrimary)),
+                  const SizedBox(height: 6),
+                  const Text(
+                      'Be the first — start a room and the network hears it.',
+                      style: TextStyle(
+                          fontSize: 12.5, color: RzColors.textSecondary)),
+                ],
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 90),
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 6, 16, 12),
+                  child: Text(
+                      'Live conversations happening now — grab a seat 🎙️',
+                      style: TextStyle(
+                          fontSize: 13, color: RzColors.textSecondary)),
+                ),
+                for (final room in live) _RoomCard(room: room),
+              ],
+            ),
+    );
+  }
+
+  void _createSheet(BuildContext context, WidgetRef ref) {
+    final title = TextEditingController();
+    String topic = 'General';
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RzColors.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 20, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Start an audio room',
+                  style: TextStyle(
+                      fontFamily: ReelzoTheme.fontFamily,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: RzColors.textPrimary)),
+              const SizedBox(height: 14),
+              TextField(
+                controller: title,
+                maxLength: 80,
+                decoration: InputDecoration(
+                  hintText: "What's the conversation about?",
+                  filled: true,
+                  fillColor: RzColors.surfaceHigh,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final t in const [
+                    'General', 'Tech', 'Cricket', 'Music', 'Study',
+                    'Jobs', 'Gaming', 'Debate'
+                  ])
+                    ChoiceChip(
+                      label: Text(t),
+                      selected: topic == t,
+                      onSelected: (_) => setState(() => topic = t),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              GestureDetector(
+                onTap: () {
+                  final t = title.text.trim();
+                  if (t.isEmpty) return;
+                  final me = DemoData.I.currentUserId;
+                  final room = AudioRoom(
+                    id: 'ar_${DateTime.now().millisecondsSinceEpoch}_$me',
+                    title: t,
+                    topic: topic,
+                    hostId: me,
+                    speakerIds: [me],
+                    listeners: 0,
+                    live: true,
+                  );
+                  DemoData.I.cloudRooms.insert(0, room);
+                  // REAL network publish — everyone sees the room instantly.
+                  unawaited(CloudSync.I
+                      .pushRoom(room.toJson())
+                      .catchError((_) {}));
+                  Navigator.pop(ctx);
+                  context.push('/audio-room/${room.id}');
+                },
+                child: Container(
+                  height: 50,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: RzColors.brandGradient,
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  child: const Text('Go on air',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ],
           ),
-          for (final room in live) _RoomCard(room: room),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 20, 16, 10),
-            child: Text('SCHEDULED ROOMS',
-                style: TextStyle(
-                    fontFamily: ReelzoTheme.fontFamily,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                    color: RzColors.textTertiary)),
-          ),
-          for (final room in scheduled) _RoomCard(room: room),
-        ],
+        ),
       ),
     );
   }

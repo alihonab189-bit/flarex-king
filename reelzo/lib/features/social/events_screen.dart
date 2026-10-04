@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
+import '../../data/services/cloud_sync.dart';
 import '../../models/app_notification.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/feed_providers.dart';
@@ -113,7 +115,9 @@ class _EventsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final events = [
       ...ref.watch(createdEventsProvider), // my hosted events first
-      ...DemoSocial.events,
+      // REAL network events — cloud-synced from every FLAREX host. The
+      // bundled demo event list is gone.
+      ...DemoData.I.cloudEvents,
     ];
 
     return ListView(
@@ -246,7 +250,7 @@ class _EventsTab extends ConsumerWidget {
                     dateLabel: 'Coming up',
                     timeLabel: 'TBC',
                     category: 'Meetup',
-                    cover: 'assets/demo/posts/post_11.png',
+                    cover: '', // honest placeholder — no borrowed photo
                     description:
                         'Hosted by you — invitees were notified in-app.',
                   );
@@ -254,6 +258,11 @@ class _EventsTab extends ConsumerWidget {
                       [event, ...ref.read(createdEventsProvider)];
                   _persistCreatedEvents(
                       ref.read(createdEventsProvider));
+                  // REAL network publish — the event is visible to every
+                  // FLAREX user via the cloud events node.
+                  unawaited(CloudSync.I
+                      .pushEvent(event.toJson())
+                      .catchError((_) {}));
                   // REAL invitations — every follower receives a
                   // notification row (same push as go-live fan-out).
                   final notifRepo = ref.read(notifRepoProvider);
@@ -457,7 +466,7 @@ class _EventCard extends StatelessWidget {
 class _FundraisersTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final frs = DemoSocial.fundraisers;
+    final frs = DemoData.I.cloudFundraisers;
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 40),

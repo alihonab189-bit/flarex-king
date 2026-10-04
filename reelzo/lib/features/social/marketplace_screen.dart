@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,6 +14,7 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
+import '../../data/services/cloud_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../models/message_model.dart';
 import '../../widgets/app_avatar.dart';
@@ -113,7 +116,9 @@ class MarketplaceScreen extends ConsumerWidget {
     final favs = ref.watch(marketFavoritesProvider);
     final all = [
       ...DemoData.I.userMarketItems,
-      ...DemoSocial.marketItems
+      // REAL network listings — every FLAREX user's published items,
+      // synced live from the cloud. The bundled demo catalog is gone.
+      ...DemoData.I.cloudMarketItems,
     ];
     final items = filter == kMarketFavoritesFilter
         ? all.where((m) => favs.contains(m.id)).toList()
@@ -1301,6 +1306,11 @@ class _SellFormState extends ConsumerState<_SellForm> {
                     description: _desc.text.trim(),
                   ),
                 );
+                // REAL network publish — the listing goes to the cloud so
+                // every FLAREX user sees it in their Marketplace.
+                final listing = DemoData.I.userMarketItems.first;
+                unawaited(CloudSync.I.pushMarketItem(listing.toJson())
+                    .catchError((_) {}));
                 ref.read(marketVersionProvider.notifier).state++;
                 Navigator.pop(context);
                 snackbar(context, 'Listing published to Marketplace 🛍️');

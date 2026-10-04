@@ -94,9 +94,23 @@ class MarketItem {
         image: j['image'] as String?,
         location: j['location'] as String? ?? '',
         likes: j['likes'] as int? ?? 0,
-        negotiable: j['negotiable'] as bool? ?? true,
+        negotiable: (j['negotiable'] as bool?) ?? true,
         description: j['description'] as String? ?? '',
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'price': price,
+        'condition': condition,
+        'category': category,
+        'sellerId': sellerId,
+        'images': images,
+        'location': location,
+        'likes': likes,
+        'negotiable': negotiable,
+        'description': description,
+      };
 }
 
 class RzEvent {
