@@ -9,7 +9,7 @@ import '../local/rz_store.dart';
 import 'demo_social.dart' show AudioRoom, Fundraiser, MarketItem, RzEvent;
 
 /// Loads the bundled demo dataset (assets/data/demo_dataset.json) and
-/// keeps the current user session pointer. In Firebase mode this file is
+/// keeps the current user session pointer. In FLAREX NET this file is
 /// unused; repositories talk to Firestore instead.
 class DemoData {
   DemoData._();
@@ -142,7 +142,7 @@ class DemoData {
     if (activityLog.length > 200) activityLog.removeLast();
   }
 
-  /// The signed-in REAL account (Firebase uid). Empty when logged out.
+  /// The signed-in REAL account (17-digit FLAREX address). Empty when logged out.
   String currentUserId = '';
 
   RzUser get me {

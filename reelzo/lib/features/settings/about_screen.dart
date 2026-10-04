@@ -14,7 +14,7 @@ import 'terms_screen.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String _version = '3.2.0';
+  static const String _version = '4.0.0';
   static const String _build = '20';
 
   Future<void> _openWebsite(BuildContext context) async {
@@ -110,7 +110,7 @@ class AboutScreen extends StatelessWidget {
           _Row(label: 'Package', value: 'com.reelzo.reelzo'),
           _Row(label: 'Min Android', value: '7.0 (API 24)'),
           _Row(label: 'Target SDK', value: '36'),
-          _Row(label: 'Mode', value: 'Demo (offline) / Firebase'),
+          _Row(label: 'Mode', value: 'FLAREX NET — offline mesh'),
           const SectionHeader(title: 'Community'),
           ListTile(
             contentPadding: EdgeInsets.zero,

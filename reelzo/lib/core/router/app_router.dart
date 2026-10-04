@@ -40,6 +40,7 @@ import '../../features/sports/subscription_screen.dart';
 import '../../features/settings/account_settings_screen.dart';
 import '../../features/settings/about_screen.dart';
 import '../../features/settings/help_support_screen.dart';
+import '../../features/settings/net_hub_screen.dart';
 import '../../features/settings/notification_settings_screen.dart';
 import '../../features/settings/privacy_settings_screen.dart';
 import '../../features/settings/security_settings_screen.dart';
@@ -171,6 +172,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/monetization', builder: (c, s) => const MonetizationScreen()),
       GoRoute(path: '/promotions', builder: (c, s) => const PromotionsScreen()),
       GoRoute(path: '/settings', builder: (c, s) => const SettingsHubScreen()),
+      GoRoute(path: '/net', builder: (c, s) => const NetHubScreen()),
       GoRoute(path: '/settings/privacy', builder: (c, s) => const PrivacySettingsScreen()),
       GoRoute(path: '/settings/security', builder: (c, s) => const SecuritySettingsScreen()),
       GoRoute(path: '/settings/notifications', builder: (c, s) => const NotificationSettingsScreen()),

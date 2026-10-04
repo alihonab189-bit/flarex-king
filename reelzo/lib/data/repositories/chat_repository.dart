@@ -208,7 +208,9 @@ class ChatRepositoryImpl implements ChatRepository {
         var m = msg;
         if (m.media != null &&
             m.media!.startsWith('/') &&
-            (m.type == MessageType.image || m.type == MessageType.video)) {
+            (m.type == MessageType.image ||
+                m.type == MessageType.video ||
+                m.type == MessageType.voice)) {
           final up = m.type == MessageType.video
               ? await RzSync.I.uploadVideoFile(m.media!)
               : await RzSync.I.uploadImageFile(m.media!);

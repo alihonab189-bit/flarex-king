@@ -68,6 +68,13 @@ class SettingsHubScreen extends ConsumerWidget {
           ),
           const Divider(color: RzColors.stroke),
 
+          _Group('FLAREX NET'),
+          _NavTile(
+              icon: Icons.hub_outlined,
+              label: 'FLAREX NET — mesh, vault & router',
+              sub: '17-digit address · peers · 3GB vault · AI routing',
+              onTap: () => context.push('/net')),
+
           _Group('Account settings'),
           _NavTile(
               icon: Icons.person_outline_rounded,
@@ -154,7 +161,7 @@ class SettingsHubScreen extends ConsumerWidget {
           _NavTile(
               icon: Icons.info_outline_rounded,
               label: 'Version',
-              sub: 'FLAREX KING 3.2.0 (25)',
+              sub: 'FLAREX KING 4.0.0 (26)',
               onTap: () => context.push('/settings/about')),
 
           _Group('Login'),
@@ -252,7 +259,7 @@ class SettingsHubScreen extends ConsumerWidget {
       final me = ref.read(meProvider);
       final data = {
         'app': 'FLAREX KING',
-        'version': '3.2.0 (25)',
+        'version': '4.0.0 (26)',
         'exportedAt': DateTime.now().toIso8601String(),
         'user': {
           'id': me.id,

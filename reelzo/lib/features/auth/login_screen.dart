@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../data/repositories/auth_repository.dart';
+import '../../data/services/rz_vault.dart';
 import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/gradient_button.dart';
@@ -122,6 +123,100 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (mounted) context.go('/home');
   }
 
+  /// FLAREX NET offline password reset — email + recovery code + new
+  /// password, verified against the device vault. No email, no internet.
+  Future<void> _openRecoveryReset(BuildContext context) async {
+    final emailCtrl = TextEditingController(text: _email.text.trim());
+    final codeCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF14121F),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Reset with recovery code',
+            style: TextStyle(
+                color: RzColors.textPrimary,
+                fontSize: 17,
+                fontWeight: FontWeight.w900)),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                  'FLAREX NET has no servers — your vault resets locally using the recovery code shown at signup.',
+                  style: TextStyle(
+                      color: RzColors.textSecondary, fontSize: 12)),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: emailCtrl,
+                style: const TextStyle(color: RzColors.textPrimary),
+                decoration: const InputDecoration(
+                    labelText: 'Email',
+                    labelStyle: TextStyle(color: RzColors.textTertiary)),
+                validator: (v) =>
+                    (v ?? '').contains('@') ? null : 'Enter your email',
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: codeCtrl,
+                style: const TextStyle(color: RzColors.textPrimary),
+                decoration: const InputDecoration(
+                    labelText: 'Recovery code',
+                    labelStyle: TextStyle(color: RzColors.textTertiary)),
+                validator: (v) =>
+                    (v ?? '').trim().length >= 8 ? null : '20-character code',
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: passCtrl,
+                obscureText: true,
+                style: const TextStyle(color: RzColors.textPrimary),
+                decoration: const InputDecoration(
+                    labelText: 'New password (min 6)',
+                    labelStyle: TextStyle(color: RzColors.textTertiary)),
+                validator: (v) =>
+                    (v ?? '').length >= 6 ? null : 'At least 6 characters',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel',
+                  style: TextStyle(color: RzColors.textTertiary))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RzColors.accent),
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.pop(ctx, true);
+              }
+            },
+            child: const Text('Reset',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await RzVault.I.resetWithRecoveryCode(
+          emailCtrl.text, codeCtrl.text, passCtrl.text);
+      if (mounted) {
+        snackbar(context, 'Password reset — log in with your new password ✅');
+      }
+    } on RzAuthException catch (e) {
+      if (mounted) snackbar(context, e.message, error: true);
+    } catch (e) {
+      if (mounted) {
+        snackbar(context, '$e'.replaceFirst('Exception: ', ''), error: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -224,31 +319,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: TextButton(
                         onPressed: _busy
                             ? null
-                            : () async {
-                                final email = _email.text.trim();
-                                if (email.isEmpty ||
-                                    !email.contains('@')) {
-                                  snackbar(context,
-                                      'Type your email above first, then tap Forgot password.',
-                                      error: true);
-                                  return;
-                                }
-                                try {
-                                  await ref
-                                      .read(authRepoProvider)
-                                      .sendPasswordReset(email);
-                                  if (mounted) {
-                                    snackbar(context,
-                                        'Password reset email sent to $email — check your inbox 📬');
-                                  }
-                                } catch (e) {
-                                  if (mounted) {
-                                    snackbar(context,
-                                        '${e}'.replaceFirst('Exception: ', ''),
-                                        error: true);
-                                  }
-                                }
-                              },
+                            : () => _openRecoveryReset(context),
                         child: const Text('Forgot password?',
                             style: TextStyle(
                                 fontFamily: ReelzoTheme.fontFamily,

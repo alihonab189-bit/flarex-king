@@ -18,7 +18,7 @@ void openTermsReader(BuildContext context) {
 class TermsScreen extends StatelessWidget {
   const TermsScreen({super.key});
 
-  static const String _version = '3.2.0';
+  static const String _version = '4.0.0';
   static const String _updated = 'October 2026';
 
   static const List<(String, String)> _sections = [

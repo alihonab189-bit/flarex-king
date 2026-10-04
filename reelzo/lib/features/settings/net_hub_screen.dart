@@ -1,0 +1,524 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/reelzo_theme.dart';
+import '../../data/services/rz_chunk_vault.dart';
+import '../../data/services/rz_id.dart';
+import '../../data/services/rz_mesh.dart';
+import '../../data/services/rz_router.dart';
+import '../../data/services/rz_vault.dart';
+import '../../core/router/app_router.dart';
+import '../../providers/auth_providers.dart';
+import '../../widgets/common.dart';
+
+/// FLAREX NET hub — the live control room of the offline mesh:
+///  • your permanent 17-digit node address
+///  • discovered peers + direct links with real measured latency
+///  • the 3GB chunk vault (usage, chunks, manifests)
+///  • the smart router (DIRECT / RELAY / QUEUE decisions, path stats)
+class NetHubScreen extends ConsumerStatefulWidget {
+  const NetHubScreen({super.key});
+
+  @override
+  ConsumerState<NetHubScreen> createState() => _NetHubScreenState();
+}
+
+class _NetHubScreenState extends ConsumerState<NetHubScreen> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final me = ref.watch(meProvider);
+    final nodeId = me.id.isNotEmpty ? me.id : (RzVault.I.nodeId ?? '');
+    final mesh = RzMesh.I;
+    final router = RzRouter.I;
+    final vault = RzChunkVault.I;
+    final peers = mesh.peerList;
+
+    return Scaffold(
+      backgroundColor: RzColors.background,
+      appBar: AppBar(
+        backgroundColor: RzColors.background,
+        foregroundColor: RzColors.textPrimary,
+        title: const Text('FLAREX NET',
+            style: TextStyle(
+                fontFamily: ReelzoTheme.fontFamily,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.4)),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.add_link_rounded),
+            tooltip: 'Add peer by IP',
+            onPressed: () => _addPeerDialog(context),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // ── NODE ADDRESS ────────────────────────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: RzColors.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.badge_outlined,
+                          color: RzColors.accent, size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text('MY NODE ADDRESS',
+                        style: TextStyle(
+                            color: RzColors.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.4)),
+                    const Spacer(),
+                    Text(mesh.started ? 'MESH ON' : 'MESH OFF',
+                        style: TextStyle(
+                            color: mesh.started
+                                ? const Color(0xFF4ADE80)
+                                : RzColors.textTertiary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1)),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                GestureDetector(
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: nodeId));
+                    snackbar(context, '17-digit address copied');
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 14, horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1D1A2B),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: RzColors.accent.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      RzId.pretty(nodeId),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: RzColors.textPrimary,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.6),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Tap to copy · this number is your identity across the mesh. Chats, follows and calls route to it — no internet, no server.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary, fontSize: 11, height: 1.45),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── MESH PEERS ──────────────────────────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.hub_outlined,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    Text('MESH PEERS  ·  ${peers.length} found  ·  '
+                        '${mesh.linkCount} linked',
+                        style: const TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (peers.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      'No peers on this network yet.\n\n'
+                      'FLAREX KING discovers every nearby device running the app — same Wi-Fi or your own hotspot, ZERO internet needed. Install FLAREX on a second phone, join the same Wi-Fi/hotspot, and it appears here within seconds.',
+                      style: TextStyle(
+                          color: RzColors.textTertiary,
+                          fontSize: 12, height: 1.5),
+                    ),
+                  )
+                else
+                  ...peers.take(12).map((p) {
+                    final linked = p.linked;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: linked
+                                  ? const Color(0xFF4ADE80)
+                                  : RzColors.textTertiary
+                                      .withValues(alpha: 0.5),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  p.name.isEmpty
+                                      ? 'FLAREX peer ${p.nodeId.substring(p.nodeId.length - 4)}'
+                                      : p.name,
+                                  style: const TextStyle(
+                                      color: RzColors.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  '${RzId.pretty(p.nodeId)}  ·  ${p.ip}',
+                                  style: TextStyle(
+                                      color: RzColors.textTertiary,
+                                      fontSize: 10.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            linked
+                                ? (p.rttMs > 0 ? '${p.rttMs}ms' : 'linked')
+                                : 'seen',
+                            style: TextStyle(
+                                color: linked
+                                    ? const Color(0xFF4ADE80)
+                                    : RzColors.textTertiary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── SMART ROUTER ────────────────────────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.alt_route_rounded,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    const Text('SMART AI ROUTER',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                    const Spacer(),
+                    Text(
+                        'DIRECT ${router.routedDirect} · RELAY ${router.routedRelay} · QUEUE ${router.queued}',
+                        style: TextStyle(
+                            color: RzColors.textTertiary, fontSize: 10.5)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _Stat(label: 'Avg latency',
+                        value: router.avgLatencyMs == 0
+                            ? '—'
+                            : '${router.avgLatencyMs.round()}ms'),
+                    _Stat(label: 'Delivered',
+                        value: '${router.delivered}'),
+                    _Stat(label: 'Queued now',
+                        value: '${router.queueDepth}'),
+                    _Stat(label: 'Known nodes',
+                        value: '${router.knownNodeCount}'),
+                  ],
+                ),
+                if (router.decisions.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ...router.decisions.take(5).map((d) => Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2.5),
+                              decoration: BoxDecoration(
+                                color: d.kind == RouteKind.direct
+                                    ? const Color(0xFF4ADE80)
+                                        .withValues(alpha: 0.15)
+                                    : d.kind == RouteKind.relay
+                                        ? RzColors.accent
+                                            .withValues(alpha: 0.15)
+                                        : Colors.orange
+                                            .withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(d.kindLabel,
+                                  style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: d.kind == RouteKind.direct
+                                          ? const Color(0xFF4ADE80)
+                                          : d.kind == RouteKind.relay
+                                              ? RzColors.accent
+                                              : Colors.orange)),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(d.reason,
+                                  style: TextStyle(
+                                      color: RzColors.textSecondary,
+                                      fontSize: 11)),
+                            ),
+                          ],
+                        ),
+                      )),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── 3GB VAULT ───────────────────────────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.inventory_2_outlined,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    const Text('MEDIA VAULT',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                    const Spacer(),
+                    Text(
+                        '${(vault.usedBytes / (1024 * 1024)).toStringAsFixed(1)}MB / ${(vault.quotaBytes / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB',
+                        style: TextStyle(
+                            color: RzColors.textTertiary, fontSize: 10.5)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: vault.fill.clamp(0.0, 1.0),
+                    minHeight: 9,
+                    backgroundColor: RzColors.surfaceHigh,
+                    valueColor:
+                        const AlwaysStoppedAnimation(RzColors.accent),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '${vault.chunkCount} chunks · ${vault.manifestCount} media manifests · 1MB SHA-256 verified pieces. Reels you publish are split into chunks here; peers pull the exact chunks they are missing over the mesh.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 11, height: 1.45),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    OutlinedButton(
+                      onPressed: () async {
+                        await RzChunkVault.I.clearCache();
+                        if (mounted) {
+                          snackbar(context, 'Playback cache cleared');
+                        }
+                      },
+                      child: const Text('Clear cache',
+                          style: TextStyle(fontSize: 12)),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: () => _quotaDialog(context),
+                      child: const Text('Vault size',
+                          style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'FLAREX NET v4.0 — no Firebase, no servers, no internet. '
+            'Your database, your vault, your mesh.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: RzColors.textTertiary,
+                fontSize: 10.5,
+                fontStyle: FontStyle.italic),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _addPeerDialog(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF14121F),
+        title: const Text('Add peer by IP',
+            style: TextStyle(
+                color: RzColors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w900)),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          style: const TextStyle(color: RzColors.textPrimary),
+          decoration: const InputDecoration(
+              hintText: '192.168.0.42',
+              hintStyle: TextStyle(color: RzColors.textTertiary)),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child:
+                  const Text('Cancel', style: TextStyle(color: RzColors.textTertiary))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RzColors.accent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Connect',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && ctrl.text.trim().isNotEmpty) {
+      await RzMesh.I.addManualPeer(ctrl.text.trim());
+      if (mounted) snackbar(context, 'Connecting to ${ctrl.text.trim()}…');
+    }
+  }
+
+  Future<void> _quotaDialog(BuildContext context) async {
+    final ok = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        backgroundColor: const Color(0xFF14121F),
+        title: const Text('Vault size',
+            style: TextStyle(
+                color: RzColors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w900)),
+        children: [
+          for (final gb in [1, 2, 3, 4, 6, 8])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, gb),
+              child: Text('$gb GB',
+                  style: TextStyle(
+                      color: gb == (RzChunkVault.I.quotaBytes /
+                              (1024 * 1024 * 1024)).round()
+                          ? RzColors.accent
+                          : RzColors.textPrimary,
+                      fontWeight: FontWeight.w700)),
+            ),
+        ],
+      ),
+    );
+    if (ok != null) {
+      await RzChunkVault.I.setQuota(ok * 1024 * 1024 * 1024);
+      if (mounted) snackbar(context, 'Vault set to $ok GB');
+    }
+  }
+}
+
+class _Card extends StatelessWidget {
+  final Widget child;
+  const _Card({required this.child});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: RzColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: RzColors.stroke),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Stat({required this.label, required this.value});
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+        decoration: BoxDecoration(
+          color: RzColors.surfaceHigh,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          children: [
+            Text(value,
+                style: const TextStyle(
+                    color: RzColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w900)),
+            const SizedBox(height: 2),
+            Text(label,
+                style: TextStyle(
+                    color: RzColors.textTertiary, fontSize: 9)),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../data/services/rz_id.dart';
+import '../../data/services/rz_vault.dart';
 import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/gradient_button.dart';
@@ -62,6 +65,96 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         setState(() =>
             _error = '${st.error}'.replaceFirst('Exception: ', ''));
         return;
+      }
+      if (mounted) {
+        // FLAREX NET: reveal the permanent 17-digit address + the one-time
+        // recovery code BEFORE entering the app. Written down once = safe.
+        final nodeId = RzVault.I.nodeId ?? '';
+        final code = RzVault.lastRecoveryCode ?? '';
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF14121F),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20)),
+            title: const Text('Your FLAREX address is live 🛰️',
+                style: TextStyle(
+                    color: RzColors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                    'This 17-digit address is your permanent identity on FLAREX NET — peers reach you by it, fully offline.',
+                    style: TextStyle(
+                        color: RzColors.textSecondary, fontSize: 12.5)),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1D1A2B),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: RzColors.accent.withValues(alpha: 0.35)),
+                  ),
+                  child: Text(RzId.pretty(nodeId),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: RzColors.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.2)),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                    'RECOVERY CODE — shown only once. Save it to reset your password offline:',
+                    style: TextStyle(
+                        color: RzColors.textSecondary, fontSize: 11.5)),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2B1A1A),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: RzColors.danger.withValues(alpha: 0.4)),
+                  ),
+                  child: GestureDetector(
+                    onTap: () =>
+                        Clipboard.setData(ClipboardData(text: code)),
+                    child: Text(code.toUpperCase(),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.5)),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: '$nodeId\n$code'));
+                },
+                child: const Text('Copy both',
+                    style: TextStyle(color: RzColors.accent)),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: RzColors.accent),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('I saved it',
+                    style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        );
       }
       if (mounted) {
         context.go('/home');

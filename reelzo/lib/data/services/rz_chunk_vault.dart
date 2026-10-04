@@ -220,12 +220,47 @@ class RzChunkVault {
 
   File? chunkFile(String hash) => _opened ? _chunkFile(hash) : null;
 
+  /// Synchronous resolve for audio players (voice notes over the mesh).
+  /// Returns the cached assembly path when the manifest is fully local,
+  /// otherwise null (caller falls back / shows an honest error).
+  String? peekPathSync(String manifestId) {
+    if (!_opened || _cacheDir == null) return null;
+    final m = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$manifestId');
+    if (m is! Map) return null;
+    final chunks = (m['chunks'] as List? ?? []).map((e) => '$e').toList();
+    for (final h in chunks) {
+      final f = _chunkFile(h);
+      if (f == null || !f.existsSync()) return null;
+    }
+    final cache = File('${_cacheDir!.path}/$manifestId.bin');
+    if (cache.existsSync() &&
+        cache.lengthSync() == (m['bytes'] as int? ?? -1)) {
+      return cache.path;
+    }
+    try {
+      final sink = cache.openSync(mode: FileMode.write);
+      try {
+        for (final h in chunks) {
+          sink.writeFromSync(_chunkFile(h)!.readAsBytesSync());
+        }
+      } finally {
+        sink.closeSync();
+      }
+      return cache.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _touch(String hash) => _chunkAtime[hash] = DateTime.now();
 
   // ── QUOTA + EVICTION ───────────────────────────────────────────────────
   int get usedBytes => _chunkSizes.values.fold(0, (a, b) => a + b);
 
   int get chunkCount => _chunkSizes.length;
+
+  double get fill =>
+      _quota == 0 ? 0.0 : (usedBytes / _quota).clamp(0.0, 1.0);
 
   int get manifestCount {
     final v = RzNodeDB.I.peek(RzDbPaths.nVaultManifests);
