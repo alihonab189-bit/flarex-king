@@ -339,7 +339,12 @@ class RzCallService {
         final path =
             '${_tmp!.path}/pin_${DateTime.now().millisecondsSinceEpoch}.m4a';
         await File(path).writeAsBytes(bytes, flush: true);
+        // play() resolves when playback STARTS — the segment ends when
+        // onPlayerComplete fires (waiting on play() alone would stack
+        // every segment on top of the previous one).
+        final done = _player.onPlayerComplete.first;
         await _player.play(DeviceFileSource(path));
+        await done;
         try {
           await File(path).delete();
         } catch (_) {}
