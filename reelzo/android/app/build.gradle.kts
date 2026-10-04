@@ -7,6 +7,11 @@ plugins {
 android {
     namespace = "com.reelzo.reelzo"
     compileSdk = flutter.compileSdkVersion
+    // Pin the NDK that the (stub) provisioning marker in the SDK declares.
+    // No native code is compiled in this project — every native library is
+    // prebuilt — but AGP 9 + the Flutter plugin resolve/validate this NDK
+    // version eagerly, and pinning it keeps the build NDK-download-free.
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -26,9 +31,11 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // arm64-v8a ONLY — the distribution APK never ships 32-bit or x86
-        // natives (the sign pipeline strips them anyway). Building them
-        // doubles native intermediate size for zero benefit.
+        // arm64-v8a ONLY distribution: target-platform=android-arm64 filters
+        // the engine, the sign pipeline strips every non-arm64 JNI lib at
+        // repack, and abiFilters keeps the transform cache arm64-only
+        // (multi-ABI exploded AARs blow a 3GB build sandbox). NDK resolution
+        // stays NDK-free via the pinned stub + provisioning properties.
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -68,7 +75,10 @@ flutter {
 // NDK stub environment: native symbol table extraction needs llvm-objcopy
 // which is absent; final .so files are stripped post-build via GNU strip.
 tasks.whenTaskAdded {
-    if (name.contains("extractReleaseNativeSymbolTables")) {
+    // The stub NDK has no llvm-objcopy — symbol table extraction is a no-op;
+    // the release pipeline strips every .so with GNU strip during repack.
+    if (name.contains("extractReleaseNativeSymbolTables") ||
+        name.contains("extractDebugNativeSymbolTables")) {
         enabled = false
     }
 }
