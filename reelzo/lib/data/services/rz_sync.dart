@@ -557,6 +557,8 @@ class RzSync {
 
   // ─────────────────────────────────────────────────────────── PUSH ──
   Future<void> pushProfile(RzUser u) {
+    // Keep the mesh beacon identity in sync with profile edits.
+    unawaited(RzMesh.I.updateIdentity(u.name, u.username));
     RzMesh.I.broadcastEnvelope({
       't': 'obj',
       'path': '${RzDbPaths.nUsers}/${u.id}',
