@@ -545,13 +545,21 @@ class RzMesh {
 
       case 'obj-del':
         // v4.3.0 — a peer deleted content (post/story/listing/room/…).
+        // v4.4.0 — comments, follow edges, live/room threads too, so
+        // deleted comments/unfollows vanish mesh-wide instead of
+        // resurrecting on the next gossip pull.
         final dpath = j['path'] as String?;
         if (dpath != null &&
             (dpath.startsWith('posts/') ||
                 dpath.startsWith('stories/') ||
                 dpath.startsWith('market/') ||
                 dpath.startsWith('events/') ||
-                dpath.startsWith('rooms/'))) {
+                dpath.startsWith('rooms/') ||
+                dpath.startsWith('comments/') ||
+                dpath.startsWith('follows/') ||
+                dpath.startsWith('liveComments/') ||
+                dpath.startsWith('roomThreads/') ||
+                dpath.startsWith('lives/'))) {
           unawaited(RzNodeDB.I.remove(dpath));
         }
         break;
@@ -595,6 +603,21 @@ class RzMesh {
       case 'frame':
       case 'room-audio':
       case 'sig':
+      // v4.4.0 FIX: these envelope types were silently DROPPED by the old
+      // switch (no case, no default) — notifications, story-seen receipts,
+      // live/room comments and CALL AUDIO/VIDEO never reached the app even
+      // though senders transmitted them. All of them are routed messages
+      // (dedupe + ack + relay via _onRoutedMessage).
+      case 'notify':
+      case 'story-seen':
+      case 'live-comment':
+      case 'room-comment':
+      case 'live-heart':
+      case 'live-ctl':
+      case 'room-ctl':
+      case 'typing':
+      case 'call-audio':
+      case 'call-frame':
         // Routed transports registered by RzSync — pass through with the
         // same dedupe/ack semantics as chat envelopes.
         await _onRoutedMessage(link, j, silent: true);
@@ -644,11 +667,14 @@ class RzMesh {
         final v = e.value as Map;
         final created = (v['createdAt'] as num?)?.toInt() ?? 0;
         have['${e.key}'] = created;
-        // Stat signature so peers whose copy drifted (new likes/comments)
-        // can re-pull the object — counts converge across the mesh.
+        // Stat signature so peers whose copy drifted (new likes/comments/
+        // views/shares) can re-pull the object — counts converge across
+        // the mesh. v4.4.0: views + shares joined the signature.
         stats['${e.key}'] = [
           (v['likeCount'] as num?)?.toInt() ?? 0,
           (v['commentCount'] as num?)?.toInt() ?? 0,
+          (v['viewCount'] as num?)?.toInt() ?? 0,
+          (v['shareCount'] as num?)?.toInt() ?? 0,
         ];
       }
     }
@@ -694,6 +720,45 @@ class RzMesh {
       final keys = v.keys.map((e) => '$e').toList()..sort((a, b) => b.compareTo(a));
       return keys.take(cap).toList();
     };
+    // v4.4.0 GOSSIP v4 — the SOCIAL GRAPH and LIVE/ROOM state now travel
+    // the mesh. Before this, follows lived on one device only (follow was
+    // invisible to every other device), live viewer/hearts never
+    // converged, and audio-room threads stayed device-local.
+    String sizeStamp(Map? m) =>
+        m == null ? '' : '${m.length}'; // entry count as drift stamp
+    final followsRaw = RzNodeDB.I.peek(RzDbPaths.nFollows);
+    final follows = <String, String>{};
+    if (followsRaw is Map) {
+      followsRaw.forEach((uid, g) {
+        if (g is Map) follows['$uid'] = sizeStamp(g as Map);
+      });
+    }
+    final liveC = RzNodeDB.I.peek(RzDbPaths.nLiveComments);
+    final liveComments = <String, String>{};
+    if (liveC is Map) {
+      liveC.forEach((lid, th) {
+        if (th is Map) liveComments['$lid'] = sizeStamp(th as Map);
+      });
+    }
+    final roomT = RzNodeDB.I.peek(RzDbPaths.nRoomThreads);
+    final roomThreads = <String, String>{};
+    if (roomT is Map) {
+      roomT.forEach((rid, th) {
+        if (th is Map) roomThreads['$rid'] = sizeStamp(th as Map);
+      });
+    }
+    final livesRaw = RzNodeDB.I.peek(RzDbPaths.nLives);
+    final lives = <String, String>{};
+    if (livesRaw is Map) {
+      livesRaw.forEach((lid, s) {
+        if (s is! Map) return;
+        final sm = s as Map;
+        // Stamp = activity fingerprint so viewer/heart changes re-pull.
+        final viewers = sm['viewers'] is Map ? (sm['viewers'] as Map).length : 0;
+        lives['$lid'] =
+            '${(sm['updatedAt'] as num?)?.toInt() ?? (sm['startedAt'] as num?)?.toInt() ?? 0}:$viewers:${(sm['hearts'] as num?)?.toInt() ?? 0}';
+      });
+    }
     link.send({
       't': 'manifest',
       'from': _myId,
@@ -705,6 +770,10 @@ class RzMesh {
       'market': listIds(RzDbPaths.nMarket, 120),
       'events': listIds(RzDbPaths.nEvents, 120),
       'rooms': listIds(RzDbPaths.nRooms, 80),
+      'follows': follows,
+      'liveComments': liveComments,
+      'roomThreads': roomThreads,
+      'lives': lives,
     });
   }
 
@@ -727,7 +796,14 @@ class RzMesh {
       if (cur is! Map) return;
       final lk = (cur['likeCount'] as num?)?.toInt() ?? 0;
       final cm = (cur['commentCount'] as num?)?.toInt() ?? 0;
-      if (lk != (sig[0] as num).toInt() || cm != (sig[1] as num).toInt()) {
+      final vw = sig.length > 2 ? (sig[2] as num).toInt() : null;
+      final sh = sig.length > 3 ? (sig[3] as num).toInt() : null;
+      final curVw = (cur['viewCount'] as num?)?.toInt() ?? 0;
+      final curSh = (cur['shareCount'] as num?)?.toInt() ?? 0;
+      if (lk != (sig[0] as num).toInt() ||
+          cm != (sig[1] as num).toInt() ||
+          (vw != null && vw > curVw) ||
+          (sh != null && sh > curSh)) {
         final path = 'posts/$id';
         if (!want.contains(path)) want.add(path);
       }
@@ -785,6 +861,39 @@ class RzMesh {
     wantMissing(RzDbPaths.nMarket, j['market'] as List?);
     wantMissing(RzDbPaths.nEvents, j['events'] as List?);
     wantMissing(RzDbPaths.nRooms, j['rooms'] as List?);
+
+    // v4.4.0 GOSSIP v4 — social graph + live/room state convergence.
+    final myFollows = RzNodeDB.I.peek(RzDbPaths.nFollows);
+    ((j['follows'] as Map?) ?? {}).forEach((uid, stamp) {
+      final g = myFollows is Map ? myFollows['$uid'] : null;
+      final mine = g is Map ? '${g.length}' : '';
+      if (mine != '$stamp') want.add('follows/$uid');
+    });
+    void wantByStamp(String root, Map? their) {
+      if (their == null) return;
+      final mineRoot = RzNodeDB.I.peek(root);
+      their.forEach((id, stamp) {
+        final t = mineRoot is Map ? mineRoot['$id'] : null;
+        final mine = t is Map ? '${t.length}' : '';
+        if (mine != '$stamp') {
+          want.add('${root.split('/').last}/$id');
+        }
+      });
+    }
+
+    wantByStamp(RzDbPaths.nLiveComments, j['liveComments'] as Map?);
+    wantByStamp(RzDbPaths.nRoomThreads, j['roomThreads'] as Map?);
+    // Live sessions: re-pull when the activity fingerprint drifted.
+    final myLives = RzNodeDB.I.peek(RzDbPaths.nLives);
+    ((j['lives'] as Map?) ?? {}).forEach((lid, stamp) {
+      final s = myLives is Map ? myLives['$lid'] : null;
+      String fp = '';
+      if (s is Map) {
+        final viewers = s['viewers'] is Map ? (s['viewers'] as Map).length : 0;
+        fp = '${(s['updatedAt'] as num?)?.toInt() ?? (s['startedAt'] as num?)?.toInt() ?? 0}:$viewers:${(s['hearts'] as num?)?.toInt() ?? 0}';
+      }
+      if (fp != '$stamp') want.add('lives/$lid');
+    });
 
     if (want.isNotEmpty) {
       link.send({'t': 'want', 'from': _myId, 'paths': want.take(220)});
@@ -850,6 +959,29 @@ class RzMesh {
         if (v is Map) {
           link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
         }
+      } else if (p.startsWith('follows/')) {
+        // v4.4.0 GOSSIP v4 — the social graph is served per user.
+        final v = RzNodeDB.I.peek('${RzDbPaths.nFollows}/${p.substring(8)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
+      } else if (p.startsWith('liveComments/')) {
+        final v =
+            RzNodeDB.I.peek('${RzDbPaths.nLiveComments}/${p.substring(13)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
+      } else if (p.startsWith('roomThreads/')) {
+        final v =
+            RzNodeDB.I.peek('${RzDbPaths.nRoomThreads}/${p.substring(12)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
+      } else if (p.startsWith('lives/')) {
+        final v = RzNodeDB.I.peek('${RzDbPaths.nLives}/${p.substring(6)}');
+        if (v is Map) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
       } else if (p.startsWith('manifest/')) {
         final id = p.substring('manifest/'.length);
         final v = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$id');
@@ -872,7 +1004,8 @@ class RzMesh {
         path.startsWith('stories/') ||
         path.startsWith('market/') ||
         path.startsWith('events/') ||
-        path.startsWith('rooms/')) {
+        path.startsWith('rooms/') ||
+        path.startsWith('lives/')) {
       unawaited(RzNodeDB.I.put(path, data));
     } else if (path.startsWith('comments/')) {
       // v4.3.0 — comment threads MERGE per comment (a peer's thread copy
@@ -883,6 +1016,40 @@ class RzMesh {
           if (c is Map) {
             unawaited(RzNodeDB.I.put(
                 '${RzDbPaths.nComments}/$postId/$cid', c));
+          }
+        });
+      }
+    } else if (path.startsWith('follows/')) {
+      // v4.4.0 — the social graph MERGES per edge (a peer's graph copy must
+      // never erase local follow edges).
+      final uid = path.substring('follows/'.length);
+      if (data is Map) {
+        data.forEach((kind, edges) {
+          if (edges is Map) {
+            edges.forEach((target, flag) {
+              unawaited(RzNodeDB.I.put(
+                  '${RzDbPaths.nFollows}/$uid/$kind/$target', flag));
+            });
+          }
+        });
+      }
+    } else if (path.startsWith('liveComments/')) {
+      final liveId = path.substring('liveComments/'.length);
+      if (data is Map) {
+        data.forEach((cid, c) {
+          if (c is Map) {
+            unawaited(RzNodeDB.I.put(
+                '${RzDbPaths.nLiveComments}/$liveId/$cid', c));
+          }
+        });
+      }
+    } else if (path.startsWith('roomThreads/')) {
+      final roomId = path.substring('roomThreads/'.length);
+      if (data is Map) {
+        data.forEach((tid, t) {
+          if (t is Map) {
+            unawaited(RzNodeDB.I.put(
+                '${RzDbPaths.nRoomThreads}/$roomId/$tid', t));
           }
         });
       }

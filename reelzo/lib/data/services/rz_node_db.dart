@@ -133,16 +133,45 @@ class RzNodeDB {
   Future<bool> remove(String path, {Duration? timeout}) =>
       _commit('rm', path, null);
 
+  /// v4.4.0: REAL atomic increment. Callers used to write the literal
+  /// `{'.sv': {'increment': N}}` map into the tree (data corruption).
+  /// Now the sentinel is resolved to the new numeric value at write time —
+  /// including during journal replay, so increments survive restarts.
+  static bool _isIncrement(dynamic v) =>
+      v is Map && v['.sv'] is Map && v['.sv']['increment'] != null;
+
+  /// Increment a numeric node by [by] (creates it when missing) and return
+  /// the new value. Journal-safe, replay-safe, listener-notifying.
+  Future<num?> increment(String path, num by) async {
+    if (!_opened) await open();
+    final p = _clean(path);
+    if (p.isEmpty) return null;
+    final cur = peek(p);
+    final base = cur is num ? cur : (num.tryParse('$cur') ?? 0);
+    final next = base + by;
+    final ok = await _commit('put', p, next);
+    return ok ? next : null;
+  }
+
   Future<bool> _commit(String op, String path, dynamic value) async {
     if (!_opened) await open();
     final p = _clean(path);
     if (p.isEmpty) return false;
     try {
-      _apply(op, p, value);
+      // Resolve the increment sentinel BEFORE journalling: the journal must
+      // store the concrete result so replays converge to the same value.
+      dynamic effective = value;
+      if (op == 'put' && _isIncrement(value)) {
+        final by = num.tryParse('${value['.sv']['increment']}') ?? 0;
+        final cur = peek(p);
+        final base = cur is num ? cur : (num.tryParse('$cur') ?? 0);
+        effective = base + by;
+      }
+      _apply(op, p, effective);
       _journalSink!.writeln(jsonEncode({
         'op': op,
         'p': p,
-        if (op == 'put') 'v': value,
+        if (op == 'put') 'v': effective,
         'ts': DateTime.now().millisecondsSinceEpoch,
       }));
       _journalOps++;

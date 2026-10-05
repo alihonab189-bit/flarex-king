@@ -293,6 +293,7 @@ class RzSync {
         final seenBy = (j['seenBy'] as Map?) ?? {};
         final viewers = <String>[for (final k in seenBy.keys) '$k'];
         final kind = '${j['kind'] ?? 'photo'}';
+        final cf = (j['closeFriendsOnly'] as bool?) ?? false;
         items.add(StoryItem(
           id: '$sid',
           type: kind == 'text'
@@ -315,19 +316,27 @@ class RzSync {
           mediaDx: (j['mediaDx'] as num?)?.toDouble() ?? 0,
           mediaDy: (j['mediaDy'] as num?)?.toDouble() ?? 0,
           stickers: _stickersFromDb(j['stickers'] as List?),
+          closeFriendsOnly: cf,
+          archived: (j['archived'] as bool?) ?? false,
         ));
       });
       if (items.isNotEmpty) {
+        // v4.4.0: closeFriendsOnly now lives PER STORY on the wire; the
+        // group flag is the OR of its stories.
+        final cfOnly = items.any((s) => s.closeFriendsOnly);
         groups.add(StoryGroup(
           userId: ownerId,
           items: items,
           allSeen: items.every((i) => i.seen),
-          closeFriendsOnly: (raw['closeFriendsOnly'] as bool?) ?? false,
+          closeFriendsOnly: cfOnly,
         ));
       }
     });
     // Keep MY local items (full fidelity — RzStore copy) merged with the
     // network's; local wins on id conflicts (it has the freshest framing).
+    // v4.4.0 FIX: for MY OWN stories the network copy is the ONLY place
+    // remote 'seen' receipts and poll votes converge — the old merge
+    // dropped it wholesale, so the owner's "Seen by N" always showed 0.
     final mine = d.stories.where((g) => g.userId == d.currentUserId).toList();
     d.stories
       ..clear()
@@ -335,9 +344,22 @@ class RzSync {
     for (final g in mine) {
       final i = d.stories.indexWhere((x) => x.userId == g.userId);
       if (i >= 0) {
-        final netItems = d.stories[i].items;
-        final localIds = g.items.map((e) => e.id).toSet();
-        final merged = [...g.items, ...netItems.where((s) => !localIds.contains(s.id))];
+        final netGroup = d.stories[i];
+        final netById = {for (final it in netGroup.items) it.id: it};
+        final merged = g.items.map((local) {
+          final net = netById[local.id];
+          if (net == null) return local;
+          return local.copyWith(
+            views: net.views > local.views ? net.views : local.views,
+            viewers: net.viewers.length >= local.viewers.length
+                ? net.viewers
+                : local.viewers,
+            seen: local.seen || net.seen,
+            stickers: _mergeStickerVotes(local.stickers, net.stickers),
+          );
+        }).toList()
+          ..addAll(netGroup.items
+              .where((s) => !g.items.any((l) => l.id == s.id)));
         d.stories[i] = StoryGroup(
           userId: g.userId,
           items: merged,
@@ -348,6 +370,19 @@ class RzSync {
         d.stories.add(g);
       }
     }
+  }
+
+  /// v4.4.0: merge network poll/slider votes into the local sticker copy
+  /// (votes arrive on the owner's device through the story-vote envelope).
+  List<StorySticker> _mergeStickerVotes(
+      List<StorySticker> local, List<StorySticker> net) {
+    if (local.isEmpty || net.isEmpty) return local;
+    return [
+      for (var i = 0; i < local.length; i++)
+        (i < net.length && net[i].votes.length > local[i].votes.length)
+            ? local[i].copyWith(votes: net[i].votes)
+            : local[i]
+    ];
   }
 
   List<StorySticker> _stickersFromDb(List? raw) {
@@ -536,10 +571,31 @@ class RzSync {
     if (v is! Map) return;
     final d = DemoData.I;
     d.followGraph.clear();
-    v.forEach((target, followers) {
-      if (followers is! Map) return;
-      d.followGraph[target] = followers.keys.map((e) => '$e').toSet();
+    v.forEach((uid, g) {
+      if (g is! Map) return;
+      // v4.4.0 CRITICAL FIX: the real tree is
+      // follows/{uid}/followers/{fan} = true. The old merge iterated the
+      // TOP-LEVEL map and used the container keys ('following',
+      // 'followers') as follower IDs — poisoning every follower list with
+      // two phantom users after every merge.
+      final followers = g['followers'];
+      if (followers is Map) {
+        d.followGraph['$uid'] = followers.keys.map((e) => '$e').toSet();
+      } else {
+        // Legacy flat shape: follows/{uid}/{fanId} = true.
+        d.followGraph['$uid'] = g.keys.map((e) => '$e').toSet();
+      }
     });
+    // v4.4.0: my close-friends set travels with the graph, so the
+    // Close Friends flag (and close-friends-only stories) survive
+    // restarts and appear correctly on every device.
+    final myCf = v[d.currentUserId];
+    if (myCf is Map && myCf['closeFriends'] is Map) {
+      final ids = (myCf['closeFriends'] as Map).keys.map((e) => '$e').toSet();
+      d.users = d.users
+          .map((u) => u.copyWith(isCloseFriend: ids.contains(u.id)))
+          .toList();
+    }
     final mine = d.followingIds(d.currentUserId);
     d.users = d.users
         .map((u) => u.copyWith(isFollowing: mine.contains(u.id)))
@@ -763,6 +819,94 @@ class RzSync {
     }
   }
 
+  /// v4.4.0 — public broadcast hook so repositories can push an updated
+  /// post node (pin/hide-like-count/caption edits) to every peer.
+  void broadcastPost(String postId) => _broadcastPostStats(postId);
+
+  /// v4.4.0 — increment a reel/post engagement counter on the network
+  /// node (views, shares) and broadcast so counts converge mesh-wide.
+  Future<void> bumpReelStat(String reelId, String field, int by) async {
+    if (reelId.isEmpty) return;
+    await RzNodeDB.I.increment('${RzDbPaths.nPosts}/$reelId/$field', by);
+    _broadcastPostStats(reelId);
+  }
+
+  /// v4.4.0 — reel saves ride the same nSaves tree as post saves (the
+  /// old reel save was device-local only and died on every merge).
+  Future<void> pushReelSave(String reelId, bool saved) =>
+      RzNodeDB.I.patch({
+        '${RzDbPaths.nSaves}/$_uid/$reelId': saved ? 'Reels' : null,
+      });
+
+  /// v4.4.0 — a post's comment thread is deleted WITH the post (the old
+  /// code left orphaned threads that gossip kept re-serving).
+  Future<void> deleteCommentsTree(String postId) async {
+    await RzNodeDB.I.remove('${RzDbPaths.nComments}/$postId');
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj-del',
+      'path': '${RzDbPaths.nComments}/$postId',
+    });
+  }
+
+  /// v4.4.0 — comment DELETION finally leaves the device: the old delete
+  /// was local-only, so gossip re-delivered the deleted comment forever.
+  Future<void> pushCommentDelete({
+    required String postId,
+    required String commentId,
+    required int newCount,
+  }) async {
+    await RzNodeDB.I.remove('${RzDbPaths.nComments}/$postId/$commentId');
+    await RzNodeDB.I
+        .put('${RzDbPaths.nPosts}/$postId/commentCount', newCount);
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj-del',
+      'path': '${RzDbPaths.nComments}/$postId/$commentId',
+    });
+    _broadcastPostStats(postId);
+  }
+
+  /// v4.4.0 — comment likes with a real PER-USER map (the old code wrote
+  /// a raw total: last-writer-wins trampled other people's likes).
+  Future<void> pushCommentLike({
+    required String postId,
+    required String commentId,
+    required bool liked,
+  }) async {
+    await RzNodeDB.I.put(
+        '${RzDbPaths.nComments}/$postId/$commentId/likedBy/$_uid',
+        liked ? true : null);
+    final node = RzNodeDB.I
+        .peek('${RzDbPaths.nComments}/$postId/$commentId') as Map?;
+    if (node != null) {
+      RzMesh.I.broadcastEnvelope({
+        't': 'obj',
+        'path': '${RzDbPaths.nComments}/$postId/$commentId',
+        'data': node,
+      });
+    }
+  }
+
+  /// v4.4.0 — comment reactions/pin/approve persist on the node and
+  /// broadcast, so moderation state survives restarts and reaches peers.
+  Future<void> pushCommentPatch({
+    required String postId,
+    required Comment c,
+  }) async {
+    final node = RzNodeDB.I
+        .peek('${RzDbPaths.nComments}/$postId/${c.id}') as Map?;
+    if (node == null) return;
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nComments}/$postId/${c.id}/reactions': c.reactions,
+      '${RzDbPaths.nComments}/$postId/${c.id}/pinned': c.pinned,
+      '${RzDbPaths.nComments}/$postId/${c.id}/pending': c.pending,
+    });
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj',
+      'path': '${RzDbPaths.nComments}/$postId/${c.id}',
+      'data': RzNodeDB.I.peek('${RzDbPaths.nComments}/$postId/${c.id}'),
+    });
+  }
+
   Future<void> pushComment({
     required String postId,
     required String authorUid,
@@ -831,10 +975,13 @@ class RzSync {
     required bool follow,
     required String myName,
   }) async {
+    // v4.4.0 FIX: the old `..removeWhere((k, v) => v == null)` DELETED the
+    // null entries from the patch map — so UNFOLLOW never removed the DB
+    // edges and the graph resurrected the followed user on every merge.
     await RzNodeDB.I.patch({
       '${RzDbPaths.nFollows}/$target/followers/$_uid': follow ? true : null,
       '${RzDbPaths.nFollows}/$_uid/following/$target': follow ? true : null,
-    }..removeWhere((k, v) => v == null));
+    });
     final targetCounts = await _readCounts(target);
     final myCounts = await _readCounts(_uid!);
     await RzNodeDB.I.patch({
@@ -860,12 +1007,30 @@ class RzSync {
     );
   }
 
-  Future<void> pushFollowRequest(String target) => RzNodeDB.I.patch({
-        '${RzDbPaths.nFollowRequests}/$target/$_uid': {
-          'from': _uid,
-          'ts': DateTime.now().millisecondsSinceEpoch,
-        }
-      });
+  /// v4.4.0: private-account follow request now TRAVELS — the old code
+  /// only wrote a local DB node, so the target's device never saw the
+  /// request (it lived and died on the requester's phone).
+  Future<void> pushFollowRequest(String target) async {
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nFollowRequests}/$target/$_uid': {
+        'from': _uid,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      }
+    });
+    await RzMesh.I.sendTo(target, {
+      't': 'follow-req',
+      'fromName': DemoData.I.me.username,
+      'fullName': DemoData.I.me.name,
+    });
+  }
+
+  /// v4.4.0: the owner ACCEPTED my request — my device learns instantly.
+  Future<void> sendFollowAccept(String requesterId) =>
+      RzMesh.I.sendTo(requesterId, {'t': 'follow-accept'});
+
+  /// v4.4.0: request declined/cancelled — clear it on the other side.
+  Future<void> sendFollowRequestDel(String otherId) =>
+      RzMesh.I.sendTo(otherId, {'t': 'follow-req-del'});
 
   /// FULL-FIDELITY story node: kind (text/photo/video), text, color,
   /// music, stickers, framing (scale/dx/dy) — everything the composer
@@ -878,6 +1043,7 @@ class RzSync {
     String? text,
     String? color,
     String? music,
+    bool closeFriendsOnly = false,
   }) {
     final full = item;
     final kindText = full != null
@@ -918,6 +1084,11 @@ class RzSync {
             ],
       'ts': DateTime.now().millisecondsSinceEpoch,
       'views': 0,
+      // v4.4.0: the privacy flag finally travels — a Close-Friends story
+      // was visible to EVERYONE on other devices because the merge read
+      // this field from a map where it was never stored.
+      if (closeFriendsOnly) 'closeFriendsOnly': true,
+      if (full?.archived == true) 'archived': true,
     };
     // v4.3.0 — stories FINALLY travel the mesh (the reported
     // "story upload hoy dekha jay na" across devices ends here).
@@ -1282,6 +1453,126 @@ class RzSync {
                 'ts': env['ts'],
               });
           break;
+        // ── v4.4.0: real-time social + live + chat control envelopes ──
+        case 'follow-req':
+          // A private-account follow request reached its target.
+          if (from != _uid) {
+            await RzNodeDB.I.put(
+                '${RzDbPaths.nFollowRequests}/$_uid/$from', {
+              'from': from,
+              'ts': DateTime.now().millisecondsSinceEpoch,
+            });
+            await _deliverNotification({
+              'kind': 'followRequest',
+              'fromName': env['fromName'],
+              'from': from,
+            }, from);
+          }
+          break;
+        case 'follow-accept':
+          // The owner accepted MY request: add the edge on my side too.
+          if (from != _uid) {
+            await RzNodeDB.I.patch({
+              '${RzDbPaths.nFollows}/$from/followers/$_uid': true,
+              '${RzDbPaths.nFollows}/$_uid/following/$from': true,
+              '${RzDbPaths.nFollowRequests}/$from/$_uid': null,
+            });
+            final counts = await _readCounts(from);
+            await RzNodeDB.I.patch({
+              '${RzDbPaths.nUsers}/$from/followers': counts.$1 + 1,
+              '${RzDbPaths.nUsers}/$_uid/following':
+                  (await _readCounts(_uid!)).$2 + 1,
+            });
+            await _deliverNotification({
+              'kind': 'followAccept',
+              'fromName': env['fromName'] ?? '',
+              'from': from,
+            }, from);
+          }
+          break;
+        case 'follow-req-del':
+          await RzNodeDB.I.remove('${RzDbPaths.nFollowRequests}/$_uid/$from');
+          break;
+        case 'story-vote':
+          // Poll/quiz/slider votes route to the story OWNER (v4.4.0 —
+          // votes used to die on the voter's device).
+          if ('${env['ownerId'] ?? ''}' == _uid) {
+            final stickerIdx = (env['stickerIdx'] as num?)?.toInt() ?? -1;
+            if (stickerIdx >= 0) {
+              final sid = '${env['storyId'] ?? ''}';
+              final existing = RzNodeDB.I
+                      .peek('${RzDbPaths.nStories}/$_uid/$sid/stickers') as List?;
+              if (existing != null && stickerIdx < existing.length) {
+                final sticker = Map<String, dynamic>.from(
+                    existing[stickerIdx] as Map? ?? {});
+                final votes = Map<String, dynamic>.from(
+                    (sticker['votes'] as Map?)?.cast<String, dynamic>() ?? {});
+                if (env['choice'] != null) {
+                  votes[env['viewer']] = env['choice'];
+                } else if (env['slider'] != null) {
+                  votes[env['viewer']] = env['slider'];
+                }
+                sticker['votes'] = votes;
+                existing[stickerIdx] = sticker;
+                await RzNodeDB.I.put(
+                    '${RzDbPaths.nStories}/$_uid/$sid/stickers', existing);
+              }
+            }
+          }
+          break;
+        case 'live-heart':
+          // v4.4.0 — hearts land on the HOST's counter (the old `.sv`
+          // increment wrote a corrupt literal map into the local DB).
+          final liveId = '${env['liveId'] ?? ''}';
+          if (liveId.isNotEmpty) {
+            await RzNodeDB.I.increment('${RzDbPaths.nLives}/$liveId/hearts', 1);
+            await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/updatedAt',
+                DateTime.now().millisecondsSinceEpoch);
+          }
+          break;
+        case 'live-ctl':
+          await _onLiveControl(env, from);
+          break;
+        case 'room-ctl':
+          await _onRoomControl(env, from);
+          break;
+        case 'typing':
+          // Routed typing signal — surfaces through the typing stream.
+          if (from != _uid) {
+            final chatId = '${env['chatId'] ?? ''}';
+            if (chatId.isNotEmpty) {
+              RzTypingRegistry.I.note(chatId, from);
+            }
+          }
+          break;
+        case 'chat-meta':
+          // v4.4.0 — GROUP identity finally travels: name/photo/owner/
+          // admins/members ride a routed envelope so a group created on
+          // device A renders as a real group on every member's device.
+          await _onChatMeta(env, from);
+          break;
+        case 'chat-ctl':
+          await _onChatControl(env, from);
+          break;
+        case 'collab':
+          // v4.4.0 — REAL reel collab invites (acceptance flow included).
+          if ('${env['act'] ?? ''}' == 'invite') {
+            await _deliverNotification({
+              'kind': 'collabInvite',
+              'fromName': env['fromName'],
+              'from': from,
+              'targetId': env['postId'],
+              'preview': env['preview'],
+            }, from);
+          }
+          break;
+        case 'live-audio':
+          // v4.4.0 — LIVE has a real voice track now (1s AAC segments from
+          // the host mic, same transport as calls/rooms).
+          await RzNodeDB.I.put(
+              '${RzDbPaths.nLiveAudio}/${env['liveId']}/${env['seq']}',
+              {'b64': env['b64'], 'ts': env['ts']});
+          break;
       }
     } catch (e) {
       dbgCloud('deliver $t: $e');
@@ -1343,6 +1634,246 @@ class RzSync {
             .peek('${RzDbPaths.nVaultManifests}/${m['src'].substring(8)}');
         if (man is Map) unawaited(RzMesh.I.fetchMissingChunks(man));
       }
+    }
+  }
+
+  // ── v4.4.0 LIVE / ROOM / CHAT CONTROL PLANES ─────────────────────────
+  /// Real live-room control: viewers JOIN/LEAVE (real viewer roster),
+  /// guests are invited/accepted, hosts moderate. All state lands on the
+  /// HOST's session node, which the gossip cycle then replicates.
+  Future<void> _onLiveControl(Map<String, dynamic> env, String from) async {
+    final liveId = '${env['liveId'] ?? ''}';
+    if (liveId.isEmpty) return;
+    final session = RzNodeDB.I.peek('${RzDbPaths.nLives}/$liveId') as Map?;
+    if (session == null) return; // live already ended
+    final act = '${env['act'] ?? ''}';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    switch (act) {
+      case 'join':
+        // Only the HOST's copy is authoritative — ignore echo.
+        if ('${session['hostId'] ?? ''}' != _uid) return;
+        await RzNodeDB.I.put(
+            '${RzDbPaths.nLives}/$liveId/viewers/$from', {
+          'name': env['name'],
+          'handle': env['handle'],
+          'ts': now,
+        });
+        break;
+      case 'leave':
+        if ('${session['hostId'] ?? ''}' != _uid) return;
+        await RzNodeDB.I.remove('${RzDbPaths.nLives}/$liveId/viewers/$from');
+        break;
+      case 'guest-invite':
+        // Host → invitee: surface as a notification with Accept action.
+        if ('${session['hostId'] ?? ''}' == _uid) return;
+        await _deliverNotification({
+          'kind': 'liveGuestInvite',
+          'fromName': env['fromName'],
+          'from': from,
+          'targetId': liveId,
+          'preview': 'You are invited to join this live as a guest',
+        }, from);
+        break;
+      case 'guest-accept':
+        if ('${session['hostId'] ?? ''}' != _uid) return;
+        await RzNodeDB.I.put(
+            '${RzDbPaths.nLives}/$liveId/guests/$from', {
+          'name': env['name'],
+          'handle': env['handle'],
+          'ts': now,
+        });
+        break;
+      case 'guest-decline':
+        if ('${session['hostId'] ?? ''}' != _uid) return;
+        await RzNodeDB.I.remove('${RzDbPaths.nLives}/$liveId/guests/$from');
+        break;
+      case 'kick':
+        // Host removes a viewer: they see 'removed' and stop writing.
+        if ('${session['hostId'] ?? ''}' != _uid) return;
+        final target = '${env['target'] ?? ''}';
+        await RzNodeDB.I.remove('${RzDbPaths.nLives}/$liveId/viewers/$target');
+        await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/blocked/$target', true);
+        break;
+      case 'ping-viewers':
+        // A viewer checking in — refresh their roster entry.
+        if ('${session['hostId'] ?? ''}' != _uid) return;
+        final v = RzNodeDB.I.peek('${RzDbPaths.nLives}/$liveId/viewers/$from');
+        if (v is Map) {
+          await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/viewers/$from/ts',
+              now);
+        }
+        break;
+    }
+    await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/updatedAt', now);
+  }
+
+  /// Audio-room control: raise hand / promote to speaker / enforce stage.
+  Future<void> _onRoomControl(Map<String, dynamic> env, String from) async {
+    final roomId = '${env['roomId'] ?? ''}';
+    if (roomId.isEmpty) return;
+    final room = RzNodeDB.I.peek('${RzDbPaths.nRooms}/$roomId') as Map?;
+    if (room == null) return;
+    final act = '${env['act'] ?? ''}';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final hostId = '${room['hostId'] ?? ''}';
+    switch (act) {
+      case 'hand':
+        // Anyone may raise a hand — visible to the host instantly.
+        await RzNodeDB.I.put('${RzDbPaths.nRooms}/$roomId/raisedHands/$from',
+            {'ts': now});
+        break;
+      case 'lower-hand':
+        await RzNodeDB.I.remove('${RzDbPaths.nRooms}/$roomId/raisedHands/$from');
+        break;
+      case 'promote':
+        if (hostId != _uid) return;
+        final target = '${env['target'] ?? ''}';
+        if (target.isEmpty) return;
+        await RzNodeDB.I.put('${RzDbPaths.nRooms}/$roomId/speakers/$target', true);
+        await RzNodeDB.I.remove('${RzDbPaths.nRooms}/$roomId/raisedHands/$target');
+        break;
+      case 'demote':
+        if (hostId != _uid) return;
+        final target = '${env['target'] ?? ''}';
+        await RzNodeDB.I.remove('${RzDbPaths.nRooms}/$roomId/speakers/$target');
+        break;
+      case 'join':
+        if (hostId != _uid) return;
+        await RzNodeDB.I.put('${RzDbPaths.nRooms}/$roomId/listeners/$from',
+            {'ts': now});
+        break;
+      case 'leave':
+        if (hostId != _uid) return;
+        await RzNodeDB.I.remove('${RzDbPaths.nRooms}/$roomId/listeners/$from');
+        break;
+    }
+    await RzNodeDB.I.put('${RzDbPaths.nRooms}/$roomId/updatedAt', now);
+  }
+
+  /// Group identity broadcast (create/rename/photo/members/admins).
+  Future<void> _onChatMeta(Map<String, dynamic> env, String from) async {
+    final me = _uid;
+    if (me == null) return;
+    final chatId = '${env['chatId'] ?? ''}';
+    if (chatId.isEmpty) return;
+    final members = <String>[
+      for (final m in (env['members'] as List? ?? [])) '$m'
+    ];
+    if (!members.contains(me)) return; // only members receive group meta
+    final meta = (env['meta'] as Map?) ?? {};
+    await RzNodeDB.I.patch({
+      '${RzDbPaths.nChats}/$chatId/meta/type':
+          meta['type'] ?? 'group',
+      '${RzDbPaths.nChats}/$chatId/meta/name': meta['name'] ?? '',
+      '${RzDbPaths.nChats}/$chatId/meta/owner': meta['owner'] ?? from,
+      '${RzDbPaths.nChats}/$chatId/meta/admins':
+          meta['admins'] ?? {from: true},
+      '${RzDbPaths.nChats}/$chatId/meta/members': {
+        for (final m in members) m: true,
+      },
+      if (meta['photo'] != null)
+        '${RzDbPaths.nChats}/$chatId/meta/photo': meta['photo'],
+      '${RzDbPaths.nUserChats}/$me/$chatId': {'lastTs': meta['ts'] ?? 0},
+    });
+  }
+
+  /// Chat control plane: unsend/edit/react/read/pin/membership — actions
+  /// that used to be one-sided lies now apply on EVERY member's device.
+  Future<void> _onChatControl(Map<String, dynamic> env, String from) async {
+    final me = _uid;
+    if (me == null) return;
+    final chatId = '${env['chatId'] ?? ''}';
+    final act = '${env['act'] ?? ''}';
+    if (chatId.isEmpty || act.isEmpty) return;
+    final meta = RzNodeDB.I.peek('${RzDbPaths.nChats}/$chatId/meta') as Map?;
+    final members = (meta?['members'] as Map?)?.keys.map((e) => '$e').toSet() ??
+        <String>{};
+    if (members.isNotEmpty && !members.contains(me) && me != from) return;
+    final mid = '${env['mid'] ?? ''}';
+    switch (act) {
+      case 'unsend':
+        if (mid.isNotEmpty) {
+          await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/msgs/$mid');
+          await RzNodeDB.I.put('${RzDbPaths.nChats}/$chatId/meta/lastMsg',
+              'message unsent');
+        }
+        break;
+      case 'edit':
+        if (mid.isNotEmpty) {
+          await RzNodeDB.I.patch({
+            '${RzDbPaths.nChats}/$chatId/msgs/$mid/text': env['text'] ?? '',
+            '${RzDbPaths.nChats}/$chatId/msgs/$mid/edited': true,
+          });
+        }
+        break;
+      case 'react':
+        if (mid.isNotEmpty) {
+          final uid = '${env['reactor'] ?? from}';
+          final emoji = env['emoji'];
+          await RzNodeDB.I.put(
+              '${RzDbPaths.nChats}/$chatId/msgs/$mid/reactions/$uid',
+              emoji);
+        }
+        break;
+      case 'read':
+        // Real read receipt: sender's ticks turn blue per chat.
+        await RzNodeDB.I.put(
+            '${RzDbPaths.nChats}/$chatId/reads/$from',
+            DateTime.now().millisecondsSinceEpoch);
+        break;
+      case 'pin':
+        await RzNodeDB.I.put(
+            '${RzDbPaths.nChats}/$chatId/meta/pinnedBy/$from', mid);
+        break;
+      case 'unpin':
+        await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/meta/pinnedBy/$from');
+        break;
+      case 'add-member':
+        final target = '${env['target'] ?? ''}';
+        if (target.isNotEmpty) {
+          await RzNodeDB.I.put('${RzDbPaths.nChats}/$chatId/meta/members/$target', true);
+          await RzNodeDB.I.put('${RzDbPaths.nUserChats}/$target/$chatId',
+              {'lastTs': DateTime.now().millisecondsSinceEpoch});
+          // Tell the new member about the group so their device pulls it.
+          final full = RzNodeDB.I.peek('${RzDbPaths.nChats}/$chatId/meta') as Map?;
+          if (full != null) {
+            unawaited(RzMesh.I.sendTo(target, {
+              't': 'chat-meta',
+              'chatId': chatId,
+              'members': members.union({target}).toList(),
+              'meta': {
+                'type': full['type'],
+                'name': full['name'],
+                'owner': full['owner'],
+                'admins': full['admins'],
+                'photo': full['photo'],
+              },
+            }));
+          }
+        }
+        break;
+      case 'remove-member':
+        final target = '${env['target'] ?? ''}';
+        if (target.isNotEmpty) {
+          await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/meta/members/$target');
+          await RzNodeDB.I.remove('${RzDbPaths.nUserChats}/$target/$chatId');
+          unawaited(RzMesh.I.sendTo(target, {
+            't': 'chat-ctl',
+            'chatId': chatId,
+            'act': 'removed',
+          }));
+        }
+        break;
+      case 'removed':
+        // I was removed from the group — drop the room locally.
+        await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId');
+        await RzNodeDB.I.remove('${RzDbPaths.nUserChats}/$me/$chatId');
+        break;
+      case 'leave':
+        // A member left: drop them from the shared member set.
+        await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/meta/members/$from');
+        await RzNodeDB.I.put('${RzDbPaths.nChats}/$chatId/meta/left/$from', true);
+        break;
     }
   }
 
@@ -1548,11 +2079,11 @@ class RzSync {
   // ─────────────────────────────── MEDIA PIPELINE ──
   /// Publish an image into the 3GB vault → vault:// ref (chunked, deduped).
   Future<String?> uploadImageFile(String path,
-      {int maxBase64 = 380000}) async {
+      {int maxBase64 = 380000, String mime = 'image/jpeg'}) async {
     try {
       final f = File(path);
       if (!f.existsSync()) return null;
-      return await RzChunkVault.I.publishFile(path, mime: 'image/jpeg');
+      return await RzChunkVault.I.publishFile(path, mime: mime);
     } catch (e) {
       dbgCloud('uploadImageFile: $e');
       return null;
@@ -1568,5 +2099,50 @@ class RzSync {
       dbgCloud('uploadVideoFile: $e');
       return null;
     }
+  }
+}
+
+/// v4.4.0 — REAL typing indicators. Routed 'typing' envelopes land here;
+/// the chat screen streams [streamFor] instead of the old dead-code stream
+/// that could never emit. Entries auto-expire after 4s (typical typing UX).
+class RzTypingRegistry {
+  RzTypingRegistry._();
+  static final RzTypingRegistry I = RzTypingRegistry._();
+
+  final Map<String, Map<String, DateTime>> _typing = {};
+  final Map<String, StreamController<String>> _controllers = {};
+  final Map<String, Timer> _sweeps = {};
+
+  /// A peer is typing in [chatId].
+  void note(String chatId, String uid) {
+    final bag = _typing.putIfAbsent(chatId, () => {});
+    final isNew = !bag.containsKey(uid);
+    bag[uid] = DateTime.now();
+    if (isNew) _emit(chatId);
+    _sweeps[chatId] ??= Timer.periodic(const Duration(seconds: 2), (_) {
+      final now = DateTime.now();
+      _typing[chatId]?.removeWhere((_, t) => now.difference(t).inSeconds >= 4);
+      _emit(chatId);
+    });
+  }
+
+  void clearChat(String chatId) {
+    _typing.remove(chatId);
+    _sweeps.remove(chatId)?.cancel();
+    _controllers.remove(chatId)?.close();
+  }
+
+  /// Names of peers currently typing in [chatId] (max 2 for display).
+  List<String> typingIn(String chatId) =>
+      _typing[chatId]?.keys.take(2).toList() ?? const [];
+
+  Stream<String> streamFor(String chatId) =>
+      (_controllers.putIfAbsent(
+              chatId, () => StreamController<String>.broadcast()))
+          .stream;
+
+  void _emit(String chatId) {
+    final c = _controllers[chatId];
+    if (c != null && !c.isClosed) c.add('');
   }
 }

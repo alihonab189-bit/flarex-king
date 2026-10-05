@@ -10,7 +10,11 @@ final storyTrayProvider =
 
 class StoryTrayNotifier extends Notifier<List<StoryGroup>> {
   @override
-  List<StoryGroup> build() => ref.read(storiesRepoProvider).tray();
+  List<StoryGroup> build() {
+    // v4.4.0: reactive to mesh deliveries (was build-once, 60s stale).
+    ref.watch(usersVersionProvider);
+    return ref.read(storiesRepoProvider).tray();
+  }
 
   void refresh() => state = ref.read(storiesRepoProvider).tray();
 

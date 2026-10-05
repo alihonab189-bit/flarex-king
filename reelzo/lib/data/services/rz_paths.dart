@@ -38,6 +38,7 @@ class RzDbPaths {
   static const nRooms = 'rooms';
   static const nRoomThreads = 'roomThreads';
   static const nRoomAudio = 'roomAudio';
+  static const nLiveAudio = 'liveAudio'; // v4.4.0 — live voice track
 
   // ── FLAREX NET internals (not user content) ────────────────────────────
   static const nVaultAccounts = 'vault/accounts'; // salted credential records

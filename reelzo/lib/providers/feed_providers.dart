@@ -28,6 +28,11 @@ class FeedNotifier extends Notifier<List<Post>> {
 
   @override
   List<Post> build() {
+    // v4.4.0 FIX: the feed used to build ONCE and ignore everything the
+    // mesh delivered afterwards (up to 60s staleness on the 1-minute
+    // realtime tick). Watching the dataset version makes new posts/
+    // likes/follows appear the instant the network lands them.
+    ref.watch(usersVersionProvider);
     return switch (_tab) {
       FeedTab.forYou => ref.read(contentRepoProvider).recommendedFeed(),
       FeedTab.favorites => ref
@@ -113,6 +118,11 @@ final commentsProvider = NotifierProviderFamily<CommentsNotifier,
 class CommentsNotifier extends FamilyNotifier<List<Comment>, String> {
   @override
   List<Comment> build(String arg) {
+    // v4.4.0 FIX: open comment threads now converge LIVE — watching the
+    // dataset version re-reads the thread whenever the mesh delivers a
+    // new comment (previously you only saw peers' comments after
+    // reopening the screen cold).
+    ref.watch(usersVersionProvider);
     return ref.read(contentRepoProvider).commentsFor(arg);
   }
 

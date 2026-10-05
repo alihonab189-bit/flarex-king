@@ -83,19 +83,33 @@ class NotificationRepository {
     String? targetPreview,
     String? text,
   }) {
-    if (!_demo) return;
-    DemoData.I.notifications.insert(
-      0,
-      RzNotification(
-        id: 'n_${const Uuid().v4().substring(0, 8)}',
-        type: type,
-        actorId: actorId,
-        targetId: targetId,
-        targetPreview: targetPreview,
-        text: text,
-        minutesAgo: 0,
-      ),
+    final n = RzNotification(
+      id: 'n_${const Uuid().v4().substring(0, 8)}',
+      type: type,
+      actorId: actorId,
+      targetId: targetId,
+      targetPreview: targetPreview,
+      text: text,
+      minutesAgo: 0,
     );
+    DemoData.I.notifications.insert(0, n);
+    // v4.4.0 FIX: locally generated notifications (schedulers, reminders,
+    // invites) now persist like mesh-delivered ones — they used to vanish
+    // if the RzStore snapshot missed the in-memory list.
+    if (RzSync.I.attached) {
+      _cloudN(RzNodeDB.I.put(
+          '${RzDbPaths.nNotifications}/${DemoData.I.currentUserId}/${n.id}',
+          {
+            'type': type.name,
+            'from': actorId,
+            'fromName': '',
+            'targetId': targetId,
+            'preview': targetPreview,
+            'text': text,
+            'ts': DateTime.now().millisecondsSinceEpoch,
+            'read': false,
+          }));
+    }
   }
 
   /// Follow-request accept — adds the REAL follower edge + marks handled.
@@ -263,11 +277,26 @@ class StoriesRepository {
             _upgradeLocalStoryMedia(me, item.id, ref);
           }
         }
+        // v4.4.0 FIX: story music used to broadcast a device-local file
+        // path — on every other device the audio silently failed. The
+        // track now goes through the 3GB vault like every other medium.
+        String? audio = item.audioPath;
+        if (audio != null &&
+            audio.startsWith('/') &&
+            !audio.startsWith('vault://')) {
+          final ref = await RzSync.I.uploadImageFile(audio,
+              mime: 'audio/mp4');
+          if (ref != null && ref.isNotEmpty) {
+            audio = ref;
+            _upgradeLocalStoryAudio(me, item.id, ref);
+          }
+        }
         await RzSync.I.pushStory(
           ownerId: me,
           storyId: item.id,
-          item: item,
+          item: item.copyWith(audioPath: audio),
           media: media,
+          closeFriendsOnly: closeFriendsOnly,
         );
       }());
     }
@@ -291,13 +320,44 @@ class StoriesRepository {
     }
   }
 
+  /// v4.4.0: swap a story's local AUDIO path for its durable vault:// ref
+  /// (story music failed on every other device before this).
+  void _upgradeLocalStoryAudio(
+      String ownerId, String storyItemId, String ref) {
+    for (var i = 0; i < DemoData.I.stories.length; i++) {
+      final g = DemoData.I.stories[i];
+      if (g.userId != ownerId) continue;
+      for (var k = 0; k < g.items.length; k++) {
+        if (g.items[k].id == storyItemId) {
+          DemoData.I.stories[i] = g.copyWith(
+            items:
+                [...g.items]..[k] = g.items[k].copyWith(audioPath: ref),
+          );
+          return;
+        }
+      }
+    }
+  }
+
   /// Toggle the whole story group between everyone / close friends.
   void setGroupCloseFriends(String userId, bool value) {
-    if (!_demo) return;
     final i = DemoData.I.stories.indexWhere((g) => g.userId == userId);
     if (i >= 0) {
       DemoData.I.stories[i] =
           DemoData.I.stories[i].copyWith(closeFriendsOnly: value);
+      // v4.4.0: the privacy flag now updates on the network too —
+      // re-push every story of this group with the fresh audience.
+      if (RzSync.I.attached) {
+        for (final it in DemoData.I.stories[i].items) {
+          _cloudN(RzSync.I.pushStory(
+            ownerId: userId,
+            storyId: it.id,
+            item: it,
+            media: it.media,
+            closeFriendsOnly: value,
+          ));
+        }
+      }
     }
   }
 

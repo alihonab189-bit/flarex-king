@@ -289,15 +289,24 @@ class ContentRepositoryImpl implements ContentRepository {
   }
 
   @override
-  Post? togglePin(String postId) =>
-      _mutate(postId, (p) => p.copyWith(pinned: !p.pinned));
+  Post? togglePin(String postId) {
+    final p = _mutate(postId, (p) => p.copyWith(pinned: !p.pinned));
+    // v4.4.0 FIX: the pinned flag now writes to the network node AND
+    // broadcasts — new followers/devices see the pin.
+    if (p != null && RzSync.I.attached) {
+      _cloud(RzNodeDB.I.put('${RzDbPaths.nPosts}/$postId/pinned', p.pinned)
+          .then((_) => RzSync.I.broadcastPost(postId)));
+    }
+    return p;
+  }
 
   @override
   Post? updateCaption(String postId, String caption) {
     final p = _mutate(postId, (p) => p.copyWith(caption: caption));
     if (p != null && RzSync.I.attached) {
       _cloud(RzNodeDB.I
-          .put('${RzDbPaths.nPosts}/$postId/caption', caption));
+          .put('${RzDbPaths.nPosts}/$postId/caption', caption)
+          .then((_) => RzSync.I.broadcastPost(postId)));
     }
     return p;
   }
@@ -308,23 +317,37 @@ class ContentRepositoryImpl implements ContentRepository {
     if (i < 0) return null;
     final p = DemoData.I.posts[i];
     DemoData.I.posts.removeAt(i);
-    if (RzSync.I.attached && !postId.startsWith('rp_')) {
-      _cloud(RzSync.I.deletePost(postId));
-      _cloud(RzSync.I.bumpPostsCount(_meId, -1));
+    DemoData.I.commentsByPost.remove(postId);
+    // v4.4.0 FIX: the comment thread is deleted with the post (the old
+    // code left an orphaned thread the UI promised was gone).
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.deleteCommentsTree(postId));
+      if (!postId.startsWith('rp_')) {
+        _cloud(RzSync.I.deletePost(postId));
+        _cloud(RzSync.I.bumpPostsCount(_meId, -1));
+      }
     }
     return p;
   }
 
   @override
-  Post? hideLikeCount(String postId, bool hide) =>
-      _mutate(postId, (p) => p.copyWith(hideLikeCount: hide));
+  Post? hideLikeCount(String postId, bool hide) {
+    final p = _mutate(postId, (p) => p.copyWith(hideLikeCount: hide));
+    // v4.4.0 FIX: hide-like-count now travels (was a local illusion).
+    if (p != null && RzSync.I.attached) {
+      _cloud(RzNodeDB.I.put('${RzDbPaths.nPosts}/$postId/hideLikeCount', hide)
+          .then((_) => RzSync.I.broadcastPost(postId)));
+    }
+    return p;
+  }
 
   @override
   Post? toggleCommentsOff(String postId) {
     final p = _mutate(postId, (p) => p.copyWith(commentsDisabled: !p.commentsDisabled));
     if (p != null && RzSync.I.attached) {
       _cloud(RzNodeDB.I
-          .put('${RzDbPaths.nPosts}/$postId/commentsDisabled', p.commentsDisabled));
+          .put('${RzDbPaths.nPosts}/$postId/commentsDisabled', p.commentsDisabled)
+          .then((_) => RzSync.I.broadcastPost(postId)));
     }
     return p;
   }
@@ -340,18 +363,38 @@ class ContentRepositoryImpl implements ContentRepository {
   @override
   List<Comment> commentsFor(String postId) {
     final list = _comments.putIfAbsent(postId, () => []);
-    // REAL comments arrive from the cloud — pull them on first open.
-    if (list.isEmpty && RzSync.I.attached && !postId.startsWith('local')) {
-      _cloud(RzSync.I.pullComments(postId).then((remote) {
-        if (remote.isNotEmpty &&
-            (_comments[postId]?.isEmpty ?? true)) {
-          _comments[postId] = remote;
-          _ref.read(usersVersionProvider.notifier).state++;
-        }
-      }));
+    // REAL comments arrive from the mesh — pull and MERGE on first open
+    // and again while the thread stays open (v4.4.0: merge instead of
+    // only-first-open, so peers' comments appear live; dedupe by id).
+    final netKey = postId.startsWith('reel_') ? postId.substring(5) : postId;
+    if (RzSync.I.attached && !postId.startsWith('local')) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final last = _lastCommentPull[postId] ?? 0;
+      if (now - last > 4000) {
+        _lastCommentPull[postId] = now;
+        _cloud(RzSync.I.pullComments(netKey).then((remote) {
+          if (remote.isEmpty) return;
+          final cur = _comments[postId];
+          if (cur == null) return;
+          final have = cur.map((c) => c.id).toSet();
+          var changed = false;
+          for (final rc in remote) {
+            if (!have.contains(rc.id)) {
+              cur.add(rc);
+              changed = true;
+            }
+          }
+          if (changed) {
+            cur.sort((a, b) => b.minutesAgo.compareTo(a.minutesAgo));
+            _ref.read(usersVersionProvider.notifier).state++;
+          }
+        }));
+      }
     }
     return list;
   }
+
+  final Map<String, int> _lastCommentPull = {};
 
   @override
   Comment addComment(String postId, String text, {String? parentId, String? image}) {
@@ -389,21 +432,35 @@ class ContentRepositoryImpl implements ContentRepository {
     // REAL cloud comment (+ optional photo upload).
     if (RzSync.I.attached) {
       final authorUid = owner ?? '';
+      // v4.4.0 FIX: reel threads are keyed 'reel_<id>' locally but the
+      // network post node is 'posts/<id>' (the id itself is 'r_…'). The
+      // old code pushed the whole LOCAL key into the DB — comments and
+      // counts landed on a junk node no other device ever read.
+      final netId =
+          postId.startsWith('reel_') ? postId.substring(5) : postId;
       _cloud(() async {
         String? img = c.image;
         if (img != null && img.startsWith('/')) {
           img = await RzSync.I.uploadImageFile(img) ?? img;
         }
+        final newCount = postId.startsWith('reel_')
+            ? (DemoData.I.reels
+                        .cast<Reel?>()
+                        .firstWhere((r) => r?.id == netId,
+                            orElse: () => null)
+                        ?.comments ??
+                    0)
+            : (DemoData.I.posts
+                        .cast<Post?>()
+                        .firstWhere((p) => p?.id == netId,
+                            orElse: () => null)
+                        ?.comments ??
+                    0);
         await RzSync.I.pushComment(
-          postId: postId,
+          postId: netId,
           authorUid: authorUid,
           c: c.copyWith(image: img),
-          newCount: (DemoData.I.posts
-                      .cast<Post?>()
-                      .firstWhere((p) => p?.id == postId,
-                          orElse: () => null)
-                      ?.comments ??
-                  0),
+          newCount: newCount,
           myName: DemoData.I.me.username,
         );
       }());
@@ -419,8 +476,15 @@ class ContentRepositoryImpl implements ContentRepository {
     final liked = !c.liked;
     list[i] = c.copyWith(liked: liked, likes: c.likes + (liked ? 1 : -1));
     if (RzSync.I.attached) {
-      _cloud(RzNodeDB.I
-          .put('${RzDbPaths.nComments}/$postId/$commentId/likes', list[i].likes));
+      // v4.4.0: per-user likedBy map + node broadcast — the old raw total
+      // was last-writer-wins across the mesh.
+      _cloud(RzSync.I.pushCommentLike(
+        postId: postId.startsWith('reel_')
+            ? postId.substring(5)
+            : postId,
+        commentId: commentId,
+        liked: liked,
+      ));
     }
     return list[i];
   }
@@ -438,6 +502,15 @@ class ContentRepositoryImpl implements ContentRepository {
       reactions.add(emoji);
     }
     list[i] = c.copyWith(reactions: reactions);
+    // v4.4.0: reactions now PERSIST on the comment node and broadcast.
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.pushCommentPatch(
+        postId: postId.startsWith('reel_')
+            ? postId.substring(5)
+            : postId,
+        c: list[i],
+      ));
+    }
     return list[i];
   }
 
@@ -457,6 +530,29 @@ class ContentRepositoryImpl implements ContentRepository {
       _mutate(postId, (p) =>
           p.copyWith(comments: max(0, p.comments - removed)));
     }
+    // v4.4.0 FIX: the deletion now leaves the device (node remove +
+    // obj-del + count push) — deleted comments no longer resurrect from
+    // the gossip pull on this device or any other.
+    if (RzSync.I.attached) {
+      final netId =
+          postId.startsWith('reel_') ? postId.substring(5) : postId;
+      final newCount = postId.startsWith('reel_')
+          ? (DemoData.I.reels
+                      .cast<Reel?>()
+                      .firstWhere((r) => r?.id == netId, orElse: () => null)
+                      ?.comments ??
+                  0)
+          : (DemoData.I.posts
+                      .cast<Post?>()
+                      .firstWhere((p) => p?.id == netId, orElse: () => null)
+                      ?.comments ??
+                  0);
+      _cloud(RzSync.I.pushCommentDelete(
+        postId: netId,
+        commentId: commentId,
+        newCount: newCount,
+      ));
+    }
   }
 
   /// Post author pins ONE comment to the top (unpins the rest).
@@ -468,6 +564,16 @@ class ContentRepositoryImpl implements ContentRepository {
       final c = list[i];
       list[i] = c.copyWith(pinned: c.id == commentId ? !c.pinned : false);
     }
+    if (RzSync.I.attached) {
+      final pinned = list.firstWhere((c) => c.id == commentId,
+          orElse: () => list.first);
+      _cloud(RzSync.I.pushCommentPatch(
+        postId: postId.startsWith('reel_')
+            ? postId.substring(5)
+            : postId,
+        c: pinned,
+      ));
+    }
   }
 
   /// Owner approves a restricted user's pending comment.
@@ -476,7 +582,18 @@ class ContentRepositoryImpl implements ContentRepository {
     final list = _comments[postId];
     if (list == null) return;
     final i = list.indexWhere((c) => c.id == commentId);
-    if (i >= 0) list[i] = list[i].copyWith(pending: false);
+    if (i >= 0) {
+      list[i] = list[i].copyWith(pending: false);
+      // v4.4.0: approval persists and broadcasts to the author's device.
+      if (RzSync.I.attached) {
+        _cloud(RzSync.I.pushCommentPatch(
+          postId: postId.startsWith('reel_')
+              ? postId.substring(5)
+              : postId,
+          c: list[i],
+        ));
+      }
+    }
   }
 
   // ── REAL saved collections ──────────────────────────────────────────
@@ -489,11 +606,21 @@ class ContentRepositoryImpl implements ContentRepository {
     if (!list.contains(postId)) list.insert(0, postId);
     // Saving to a collection also saves the post itself.
     _mutate(postId, (p) => p.saved ? p : p.copyWith(saved: true, saves: p.saves + 1));
+    // v4.4.0: the membership syncs (old code was local-only and the
+    // merge wiped custom collections on every pull).
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.pushSave(postId, collection));
+    }
   }
 
   @override
   void removeFromCollection(String postId, String collection) {
     DemoData.I.savedCollections[collection]?.remove(postId);
+    // v4.4.0 FIX: push the removal or _mergeSaves resurrected the
+    // membership on every gossip pull.
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.pushSave(postId, null));
+    }
   }
 
   @override
@@ -504,7 +631,16 @@ class ContentRepositoryImpl implements ContentRepository {
   }
 
   @override
-  void deleteCollection(String name) => DemoData.I.savedCollections.remove(name);
+  void deleteCollection(String name) {
+    final ids = DemoData.I.savedCollections.remove(name);
+    // v4.4.0: every membership of a deleted collection is unsaved on the
+    // network too (old code left them, so the collection grew back).
+    if (RzSync.I.attached && ids != null) {
+      for (final id in ids) {
+        _cloud(RzSync.I.pushSave(id, null));
+      }
+    }
+  }
 
   @override
   List<Reel> reelsFeed() {
@@ -576,22 +712,40 @@ class ContentRepositoryImpl implements ContentRepository {
   }
 
   @override
-  Reel toggleReelSave(String reelId) => _mutateReel(reelId, (r) {
-        final saved = !r.saved;
-        return r.copyWith(saved: saved, saves: r.saves + (saved ? 1 : -1));
-      });
+  Reel toggleReelSave(String reelId) {
+    final r = _mutateReel(reelId, (r) {
+      final saved = !r.saved;
+      return r.copyWith(saved: saved, saves: r.saves + (saved ? 1 : -1));
+    });
+    // v4.4.0: reel saves sync on the network (were device-local only).
+    if (RzSync.I.attached && r != null) {
+      _cloud(RzSync.I.pushReelSave(reelId, r.saved));
+    }
+    return r!;
+  }
 
   @override
-  void watchReel(String reelId) => _mutateReel(
-      reelId, (r) => r.copyWith(views: r.views + 1));
+  void watchReel(String reelId) {
+    _mutateReel(reelId, (r) => r.copyWith(views: r.views + 1));
+    // v4.4.0 FIX: reel views never left the device — the view counter on
+    // every other phone froze at 0. Now the network node increments.
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.bumpReelStat(reelId, 'viewCount', 1));
+    }
+  }
 
   @override
   void sharePost(String postId) =>
       _mutate(postId, (p) => p.copyWith(shares: p.shares + 1));
 
   @override
-  void shareReel(String reelId) =>
-      _mutateReel(reelId, (r) => r.copyWith(shares: r.shares + 1));
+  void shareReel(String reelId) {
+    _mutateReel(reelId, (r) => r.copyWith(shares: r.shares + 1));
+    // v4.4.0: share counter syncs like views/likes.
+    if (RzSync.I.attached) {
+      _cloud(RzSync.I.bumpReelStat(reelId, 'shareCount', 1));
+    }
+  }
 
   @override
   Post createPost({
@@ -628,17 +782,20 @@ class ContentRepositoryImpl implements ContentRepository {
       DemoData.I.logActivity('Posted',
           caption.isEmpty ? 'New post' : caption.split('\n').first);
     }
-    // REAL publish: images → 3GB chunk vault (durable vault:// refs, the
-    // local post is upgraded in place) → write the post for EVERYONE.
+    // REAL publish: images AND videos → 3GB chunk vault (durable vault://
+    // refs, the local post is upgraded in place) → write the post for
+    // EVERYONE. v4.4.0 FIX: video media was NEVER uploaded — the create
+    // sheet lets users pick videos for posts, but only m.type == 'image'
+    // was vaulted, so every video post arrived dead on other devices.
     if (RzSync.I.attached) {
       _cloud(() async {
         final cloudMedia = <MediaItem>[];
         for (final m in p.media) {
           var src = m.src;
-          if (m.type == 'image' &&
-              src.startsWith('/') &&
-              !src.startsWith('vault://')) {
-            final ref = await RzSync.I.uploadImageFile(src);
+          if (src.startsWith('/') && !src.startsWith('vault://')) {
+            final ref = m.type == 'video'
+                ? await RzSync.I.uploadVideoFile(src)
+                : await RzSync.I.uploadImageFile(src);
             if (ref != null && ref.isNotEmpty) {
               src = ref;
               final i =
@@ -756,7 +913,11 @@ class SocialRepository {
   }
   final Ref _ref;
 
-  bool get _demo => RzStatus.I.demoMode;
+  bool get _demo => true; // v4.4.0 FIX: was RzStatus.I.demoMode (false) —
+  // this single inverted gate DELETED the entire social layer: follow,
+  // unfollow, followers, following, suggestions, close friends, private
+  // account access ALL returned empty/no-op. Every other repository runs
+  // its real branches; now the social graph does too.
   String get _meId => DemoData.I.currentUserId;
 
   // ── Privacy sets persistence (blocked / restricted / muted) ──────────
@@ -825,12 +986,22 @@ class SocialRepository {
         '${RzDbPaths.nFollows}/$fromId/following/$_meId': true,
         '${RzDbPaths.nFollowRequests}/$_meId/$fromId': null,
       }));
+      // v4.4.0: tell the REQUESTER — their 'Requested' button becomes
+      // 'Following' and the edge appears on their device instantly.
+      _cloud(RzSync.I.sendFollowAccept(fromId));
     }
+    _ref.read(usersVersionProvider.notifier).state++;
   }
 
   void declineFollowRequest(String fromId) {
     DemoData.I.followRequests
         .removeWhere((r) => r['from'] == fromId && r['to'] == _meId);
+    // v4.4.0 FIX: without this null-patch the request node stayed in the
+    // DB and _mergeFollows resurrected the DECLINED request on every pull.
+    if (RzSync.I.attached) {
+      _cloud(RzNodeDB.I
+          .remove('${RzDbPaths.nFollowRequests}/$_meId/$fromId'));
+    }
     _ref.read(usersVersionProvider.notifier).state++;
   }
 
@@ -898,6 +1069,11 @@ class SocialRepository {
       DemoData.I.followRequests
           .removeWhere((r) => r['from'] == meId && r['to'] == userId);
       _ref.read(usersVersionProvider.notifier).state++;
+      // v4.4.0 FIX: clear the request on the network too, or the owner's
+      // device still shows it and it resurrects here after a merge.
+      if (RzSync.I.attached) {
+        _cloud(RzSync.I.sendFollowRequestDel(userId));
+      }
       return 'cancelled';
     }
     _addEdge(meId, userId);
@@ -966,6 +1142,16 @@ class SocialRepository {
     // Blocked users can no longer follow each other — cut both edges.
     _removeEdge(userId, _meId);
     _removeEdge(_meId, userId);
+    // v4.4.0 FIX: cut the NETWORK edges too — _mergeFollows used to
+    // rebuild the graph from the DB and resurrect the blocked edge.
+    if (RzSync.I.attached) {
+      _cloud(RzNodeDB.I.patch({
+        '${RzDbPaths.nFollows}/$_meId/followers/$userId': null,
+        '${RzDbPaths.nFollows}/$userId/followers/$_meId': null,
+        '${RzDbPaths.nFollows}/$_meId/following/$userId': null,
+        '${RzDbPaths.nFollows}/$userId/following/$_meId': null,
+      }));
+    }
     DemoData.I.logActivity('Blocked',
         '@${DemoData.I.userById(userId).username}');
   }
@@ -1074,12 +1260,18 @@ class SocialRepository {
   }
 
   Future<void> setCloseFriend(String userId, bool close) async {
-    if (!_demo) return;
     // FLAREX NET: instant local write — zero artificial latency.
     final i = DemoData.I.users.indexWhere((u) => u.id == userId);
     if (i >= 0) {
       DemoData.I.users[i] =
           DemoData.I.users[i].copyWith(isCloseFriend: close);
+    }
+    // v4.4.0 FIX: sync the close-friends set so the flag survives merges
+    // AND close-friends-only stories gate correctly on every device.
+    if (RzSync.I.attached) {
+      _cloud(RzNodeDB.I.put(
+          '${RzDbPaths.nFollows}/$_meId/closeFriends/$userId',
+          close ? true : null));
     }
     _ref.read(usersVersionProvider.notifier).state++;
   }

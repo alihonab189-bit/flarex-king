@@ -42,6 +42,7 @@ class StoryItem {
   final bool seen;
   final int views; // story view count (own stories)
   final bool archived;
+  final bool closeFriendsOnly; // v4.4.0 — travels on the wire per story
   final List<String> viewers; // ids of users who saw it (real, once each)
   final List<StorySticker> stickers;
   /// Photo/video media transform captured in the composer — pinch to zoom
@@ -63,6 +64,7 @@ class StoryItem {
     this.seen = false,
     this.views = 0,
     this.archived = false,
+    this.closeFriendsOnly = false,
     this.viewers = const [],
     this.stickers = const [],
     this.mediaScale = 1.0,
@@ -81,6 +83,7 @@ class StoryItem {
     bool? seen,
     int? views,
     bool? archived,
+    bool? closeFriendsOnly,
     List<String>? viewers,
     List<StorySticker>? stickers,
     String? audioPath,
@@ -100,6 +103,7 @@ class StoryItem {
       seen: seen ?? this.seen,
       views: views ?? this.views,
       archived: archived ?? this.archived,
+      closeFriendsOnly: closeFriendsOnly ?? this.closeFriendsOnly,
       viewers: viewers ?? this.viewers,
       stickers: stickers ?? this.stickers,
       mediaScale: mediaScale ?? this.mediaScale,

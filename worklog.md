@@ -871,3 +871,17 @@ Work Log:
 
 Stage Summary:
 - v4.2.0+28 delivered: persistence now crash-proof (dual-slot + isolated restore + 400ms flush), login session unchanged-safe, instant chain-connect at login, per-device Smart AI Agent + AI routing visible in hub, ACTIVE/INACTIVE presence per FLAREX number, collective STORAGE GRID with live pool math, parallel-transfer speed pass. Cert unchanged → in-place update preserves all user data.
+---
+Task ID: 33
+Agent: main (Super Z)
+Task: (Reconstructed) v4.3.0+29 publish edition — delivered in prior session (commits ce2b73d, ed6e370, 94bd43c); worklog entry was lost to context cutoff, restored now.
+
+Work Log:
+- NodeDB _deleteAt copy-delete bug fixed (every delete in the app was a silent no-op).
+- GOSSIP v3: stories/market/events/rooms/comments travel the mesh; like/comment counts converge; story-seen receipts; obj-del deletions.
+- REAL MESH CALLS: RzCallService sig + 2-way AAC segments + camera frames; global incoming overlay.
+- Mesh dial-storm backoff + duplicate-link handover; signature-skip autosave; world caps; NodeDB TTL pruning.
+- DELIVERED: FLAREX-KING-v4.3.0.apk 52.5MB vc29, cert 95413b3e UNCHANGED, v1-v4 signed. :3000 page v4.3.0.
+
+Stage Summary:
+- v4.3.0+29 live; git HEAD 94bd43c.

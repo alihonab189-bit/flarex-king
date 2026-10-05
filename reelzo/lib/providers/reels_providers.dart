@@ -12,7 +12,11 @@ final reelsProvider =
 
 class ReelsNotifier extends Notifier<List<Reel>> {
   @override
-  List<Reel> build() => ref.read(contentRepoProvider).reelsFeed();
+  List<Reel> build() {
+    // v4.4.0: reactive to mesh deliveries (was build-once, 60s stale).
+    ref.watch(usersVersionProvider);
+    return ref.read(contentRepoProvider).reelsFeed();
+  }
 
   void refresh() => state = ref.read(contentRepoProvider).reelsFeed();
 

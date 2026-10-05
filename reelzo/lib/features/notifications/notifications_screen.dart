@@ -9,6 +9,8 @@ import '../../models/app_notification.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/feed_providers.dart';
 import '../../widgets/app_avatar.dart';
+import '../../widgets/rz_media.dart';
+import '../../providers/reels_providers.dart';
 import '../../widgets/common.dart';
 import '../../core/router/app_router.dart';
 
@@ -241,7 +243,6 @@ class _Row extends ConsumerWidget {
           case NotificationType.like:
           case NotificationType.comment:
           case NotificationType.reply:
-          case NotificationType.reelInteraction:
           case NotificationType.mention:
           case NotificationType.tag:
             if (n.targetId != null) {
@@ -251,9 +252,31 @@ class _Row extends ConsumerWidget {
             } else {
               context.push('/user/${n.actorId}');
             }
+          case NotificationType.reelInteraction:
+            // v4.4.0 FIX: reel notifications used to deep-link to the POST
+            // detail which cannot resolve 'r_' ids — dead end. Reels now
+            // open the reels player at the right index.
+            if (n.targetId != null) {
+              final reels = ref.read(reelsProvider);
+              final i = reels.indexWhere((r) => r.id == n.targetId);
+              if (i >= 0) {
+                ref.read(activeReelIndexProvider.notifier).state = i;
+                context.push('/reels');
+              } else {
+                context.push('/reels');
+              }
+            } else {
+              context.push('/profile');
+            }
           case NotificationType.follow:
           case NotificationType.followRequest:
+          case NotificationType.followAccept:
             context.push('/user/${n.actorId}');
+          case NotificationType.collabInvite:
+          case NotificationType.liveGuestInvite:
+            context.push('/profile');
+          case NotificationType.reminder:
+            break;
           case NotificationType.live:
             context.push('/live');
           case NotificationType.message:
@@ -396,8 +419,14 @@ class _Row extends ConsumerWidget {
                 padding: const EdgeInsets.only(left: 10),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.asset(n.targetPreview!,
-                      width: 46, height: 46, fit: BoxFit.cover),
+                  // v4.4.0 FIX: RzMediaImage resolves assets/vault/files —
+                  // the old Image.asset threw on vault refs and paths.
+                  child: SizedBox(
+                    width: 46,
+                    height: 46,
+                    child: RzMediaImage(
+                      src: n.targetPreview!, fit: BoxFit.cover),
+                  ),
                 ),
               ),
           ],
