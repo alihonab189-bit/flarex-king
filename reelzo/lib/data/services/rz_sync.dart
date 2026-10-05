@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as im;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/app_notification.dart';
 import '../../models/live_model.dart';
@@ -2354,9 +2356,29 @@ class RzSync {
   Future<String?> uploadImageFile(String path,
       {int maxBase64 = 380000, String mime = 'image/jpeg'}) async {
     try {
-      final f = File(path);
+      var f = File(path);
       if (!f.existsSync()) return null;
-      return await RzChunkVault.I.publishFile(path, mime: mime);
+      // v4.4.0: Data Saver is ENFORCED — uploads are downscaled before
+      // they enter the vault (the toggle used to change nothing).
+      if (await RzWellnessGate.dataSaverActive()) {
+        try {
+          final bytes = await f.readAsBytes();
+          if (bytes.lengthInBytes > 200 * 1024) {
+            final img = im.decodeImage(bytes);
+            if (img != null) {
+              final smaller = im.copyResize(img, width: 854);
+              final tmp = Directory.systemTemp
+                  .createTempSync('rz_ds');
+              final out =
+                  '${tmp.path}/ds_${DateTime.now().millisecondsSinceEpoch}.jpg';
+              await File(out).writeAsBytes(
+                  im.encodeJpg(smaller, quality: 70));
+              f = File(out);
+            }
+          }
+        } catch (_) {/* keep original on any decode failure */}
+      }
+      return await RzChunkVault.I.publishFile(f.path, mime: mime);
     } catch (e) {
       dbgCloud('uploadImageFile: $e');
       return null;
@@ -2380,6 +2402,16 @@ class RzSync {
 /// provider graph.
 class RzWellnessGate {
   RzWellnessGate._();
+
+  /// v4.4.0: Data Saver preference (enforced at upload time).
+  static Future<bool> dataSaverActive() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      return p.getBool('s_dataSaver') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<bool> quietHoursActive() async {
     try {

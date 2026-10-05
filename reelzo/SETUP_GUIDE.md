@@ -29,7 +29,7 @@ flutter pub get
 flutter run
 ```
 
-That's it. Reelzo auto-detects that no Firebase keys are present and runs in
+That's it. FLAREX NET needs no keys and no cloud — it runs fully
 **Demo Mode**: every feature is fully interactive against a seeded dataset
 bundled in `assets/data/demo_dataset.json`. Media is generated gradient art —
 the app works completely offline.
@@ -79,9 +79,19 @@ storeFile=/home/you/upload-keystore.jks
 
 ---
 
-## 4. Connect Firebase (production)
+## 4. FLAREX NET (production)
 
-### 4.1 Create the project
+Nothing to configure. FLAREX KING ships its own complete network stack:
+
+- **RzNodeDB** — embedded database engine (journal + snapshots).
+- **RzChunkVault** — opaque 3GB device vault (chunked, deduped).
+- **RzMesh / RzSync** — FLAREX DIRECT mesh transport + sync brain.
+- **RzAgent** — the per-device smart AI agent (starts automatically).
+
+There is NO Firebase, NO cloud account, NO API key. The network is
+independent, device-to-device, and faster than internet routing.
+
+## 4.1 Create the project
 1. https://console.firebase.google.com → **Add project**
 2. Add an **Android app** with package `com.reelzo.reelzo`
 3. Enable:
@@ -208,6 +218,5 @@ service cloud.firestore {
 - [ ] Bump `version` in `pubspec.yaml`
 - [ ] Replace debug signing with upload keystore (§3)
 - [ ] Set `RZ_*` dart-defines in CI
-- [ ] Enable Firebase App Check
 - [ ] Add a privacy policy URL (required for social apps)
 - [ ] Test on a real device with `flutter run --release`

@@ -35,6 +35,8 @@ class RzUpi {
   static const String merchantVpa = '';
   static const String merchantName = 'FLAREX KING';
 
+  static const _prefsKey = 'rz_upi_v1';
+
   /// The payer's saved UPI ID (VPA) — '' when none is saved yet.
   static Future<String?> upiId() async {
     try {

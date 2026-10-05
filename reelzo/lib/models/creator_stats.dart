@@ -151,6 +151,25 @@ class Payout {
       );
 }
 
+  MonetizationWallet copyWith({
+    double? balance,
+    double? lifetime,
+    double? thisMonth,
+    bool? autoPayout,
+    List<Payout>? payouts,
+    List<IncomeStream>? streams,
+  }) {
+    return MonetizationWallet(
+      balance: balance ?? this.balance,
+      lifetime: lifetime ?? this.lifetime,
+      thisMonth: thisMonth ?? this.thisMonth,
+      autoPayout: autoPayout ?? this.autoPayout,
+      payouts: payouts ?? this.payouts,
+      streams: streams ?? this.streams,
+    );
+  }
+}
+
 class IncomeStream {
   final String name;
   final String icon;

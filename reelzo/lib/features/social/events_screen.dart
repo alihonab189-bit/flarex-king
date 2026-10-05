@@ -11,6 +11,7 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
+import '../../data/services/rz_mesh.dart';
 import '../../data/services/rz_sync.dart';
 import '../../models/app_notification.dart';
 import '../../models/user_model.dart';

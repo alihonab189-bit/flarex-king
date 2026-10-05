@@ -21,7 +21,7 @@ Reelzo ships a production-grade social experience across 20+ modules:
 | 🔔 **Notifications** | Grouped (today/this week) · 13 notification types · inline follow-request actions · security & login alerts · mark all read |
 | 🛡️ **Privacy & Security** | Private account toggle · 2FA · login alerts · active sessions management · comment/mention/tag controls · hidden words filter · sensitive content gate · blocked/restricted/muted lists |
 | ⚙️ **Settings** | Account center · dark/light theme · language picker · data saver · accessibility (reduce motion, bold text, screen-reader labels) · download your information · supervision/parental controls · activity history |
-| 🤖 **AI hooks** | Personalized feed ranking (Following vs For You) · spam/fake-account demo detection · moderation queue hooks · translation & auto-captions wired for Firebase ML in production mode |
+| 🤖 **AI** | Per-device smart AI agent (RzAgent: heal/deliver/prefetch) · smart AI routing for every call & message · on-device support assistant |
 
 ## 🚀 Quick start
 
@@ -43,30 +43,41 @@ flutter build apk --release # or build your own
 The app boots into **Demo Mode** with a full in-memory social graph:
 12 users, 20 posts, 10 reels, 7 story groups with interactive stickers,
 7 conversations with simulated replies, 8 live rooms with ambient chat,
-and 15 notifications. No Firebase keys or internet required — all media
+and 15 notifications. No cloud keys or internet required — all media
 is bundled gradient art.
 
-### Connect Firebase (production mode)
-1. Create a project at https://console.firebase.google.com
-2. Enable **Auth** (Email/Phone/Google/Apple), **Firestore**, **Storage**, **Messaging**
-3. Pass your keys at build time — no code changes:
-```bash
-flutter build apk --release \
-  --dart-define=RZ_API_KEY=your_key \
-  --dart-define=RZ_APP_ID=your_app_id \
-  --dart-define=RZ_SENDER_ID=your_sender_id \
-  --dart-define=RZ_PROJECT_ID=your_project_id \
-  --dart-define=RZ_STORAGE_BUCKET=your_bucket
+## FLAREX NET — the network engine (v4.4)
+
+FLAREX KING runs on **FLAREX DIRECT**, an independent device-to-device mesh —
+there is NO Firebase, NO cloud database, NO internet dependency anywhere:
+
+- **RzNodeDB** (`lib/data/services/rz_node_db.dart`) — the embedded database
+  engine: path-addressed document tree, write-ahead journal, snapshot
+  compaction, live subscriptions, atomic increments.
+- **RzChunkVault** — the opaque 3GB per-device vault: content-hash chunking,
+  dedupe, LRU eviction. Contents are never inspectable — even by the owner.
+- **RzMesh** — the FLAREX DIRECT transport: NSD discovery, direct TCP links,
+  chain topology at login, store-and-forward outbox, TTL relay, chunk sync,
+  gossip manifests (posts/users/stories/market/events/rooms/follows/lives).
+- **RzSync** — the sync brain: dataset merges, receipts, notifications,
+  call signalling, live/room control planes.
+- **RzAgent** — the per-device SMART AI AGENT: heal, deliver, prefetch,
+  guard. Runs autonomously on every device.
+- **FLAREX STORAGE GRID** — every device contributes 3GB to a collective
+  pool (3B users = 9B GB).
+
+## Build
+
 ```
-Or edit `lib/firebase_options.dart` directly. Reelzo auto-detects valid keys and switches every repository from the demo dataset to Firestore/Firebase Auth.
+flutter build apk --release --target-platform android-arm64
+```
 
 ## 🏗 Architecture
 
 ```
 lib/
-├── main.dart                 # bootstrap + Firebase init
+├── main.dart                 # bootstrap + FLAREX NET init
 ├── app.dart                  # MaterialApp.router + theme controller
-├── firebase_options.dart     # --dart-define driven config
 ├── core/
 │   ├── constants/            # app-wide constants
 │   ├── theme/                # Dark Premium design system (RzColors, ReelzoTheme)
@@ -74,16 +85,16 @@ lib/
 │   └── utils/                # formatters
 ├── models/                   # 8 pure-Dart models (user, post, reel, story, …)
 ├── data/
-│   ├── services/             # FirebaseService — demo-mode detection
+│   ├── services/             # FLAREX NET engine (mesh/DB/vault/agent)
 │   ├── demo/                 # DemoData — loads bundled dataset
 │   └── repositories/         # Auth/Content/Chat/Live/Notification repos
-│                             #   (abstract contracts + Firebase & demo impls)
+│                             #   (abstract contracts + FLAREX NET impls)
 ├── providers/                # Riverpod Notifiers per feature
 ├── widgets/                  # design-system components (glass, avatar, charts…)
 └── features/                 # 12 feature folders, 30+ screens
 ```
 
-**Layering**: `UI (features)` → `State (providers)` → `Repositories` → `Backend (Firebase | Demo)`.
+**Layering**: `UI (features)` → `State (providers)` → `Repositories` → `FLAREX NET (RzSync | RzMesh | RzNodeDB | RzChunkVault | RzAgent)`.
 Repositories are swappable at runtime via `FirebaseService.demoMode`.
 
 ## 🧰 Tech stack

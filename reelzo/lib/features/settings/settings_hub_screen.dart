@@ -124,7 +124,9 @@ class SettingsHubScreen extends ConsumerWidget {
               icon: Icons.data_saver_off_rounded,
               label: 'Data usage & media quality',
               sub: settings.dataSaver ? 'Data saver on' : 'Original quality',
-              onTap: () => context.push('/settings/privacy')),
+              // v4.4.0 FIX: this tile dead-ended on the privacy screen —
+              // the toggles exist NOWHERE in the UI. A real sheet opens.
+              onTap: () => _dataUsageSheet(context, ref)),
           _NavTile(
               icon: Icons.accessibility_new_rounded,
               label: 'Accessibility',
@@ -161,7 +163,7 @@ class SettingsHubScreen extends ConsumerWidget {
           _NavTile(
               icon: Icons.info_outline_rounded,
               label: 'Version',
-              sub: 'FLAREX KING 4.3.0 (29)',
+              sub: 'FLAREX KING 4.4.0 (30)',
               onTap: () => context.push('/settings/about')),
 
           _Group('Login'),
@@ -245,6 +247,48 @@ class SettingsHubScreen extends ConsumerWidget {
     );
   }
 
+  /// v4.4.0 — data usage & media quality controls (previously unreachable).
+  void _dataUsageSheet(BuildContext context, WidgetRef ref) {
+    final settings = ref.read(settingsProvider);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: RzColors.backgroundElev,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                value: settings.dataSaver,
+                onChanged: (v) {
+                  ref.read(settingsProvider.notifier).setDataSaver(v);
+                  (ctx as Element).markNeedsBuild();
+                },
+                title: const Text('Data saver'),
+                subtitle: const Text(
+                    'Lower-resolution media transfers across FLAREX NET'),
+              ),
+              SwitchListTile(
+                value: settings.highQualityUploads,
+                onChanged: (v) {
+                  ref.read(settingsProvider.notifier).setHighQualityUploads(v);
+                  (ctx as Element).markNeedsBuild();
+                },
+                title: const Text('Upload at highest quality'),
+                subtitle: const Text('Full-quality photos and reels'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
   /// REAL activity history — the actual on-device log of account actions.
   void _openActivityHistory(BuildContext context) {
     Navigator.of(context).push(
@@ -259,7 +303,7 @@ class SettingsHubScreen extends ConsumerWidget {
       final me = ref.read(meProvider);
       final data = {
         'app': 'FLAREX KING',
-        'version': '4.3.0 (29)',
+        'version': '4.4.0 (30)',
         'exportedAt': DateTime.now().toIso8601String(),
         'user': {
           'id': me.id,

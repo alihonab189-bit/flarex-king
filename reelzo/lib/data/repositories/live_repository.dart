@@ -9,6 +9,7 @@ import '../../models/live_model.dart';
 import '../demo/demo_data.dart';
 import '../services/rz_paths.dart';
 import '../services/rz_node_db.dart';
+import '../services/rz_mesh.dart';
 import '../services/rz_sync.dart';
 import '../services/rz_status.dart';
 import '../../providers/settings_providers.dart';

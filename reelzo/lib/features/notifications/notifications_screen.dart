@@ -286,6 +286,8 @@ class _Row extends ConsumerWidget {
           case NotificationType.security:
           case NotificationType.loginAlert:
             context.push('/settings/security');
+          case NotificationType.eventInvite:
+            context.push('/events');
         }
       },
       child: Container(

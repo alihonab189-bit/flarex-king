@@ -14,8 +14,8 @@ import 'terms_screen.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String _version = '4.3.0';
-  static const String _build = '29';
+  static const String _version = '4.4.0';
+  static const String _build = '30';
 
   Future<void> _openWebsite(BuildContext context) async {
     final uri = Uri.parse('https://flarex.app');

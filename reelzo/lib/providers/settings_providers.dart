@@ -196,6 +196,15 @@ class SettingsNotifier extends Notifier<RzSettings> {
 
   /// Private / Public account — persists the pref AND syncs the live
   /// user object so profile gates (lock icon, follow-to-see) apply now.
+  // v4.4.0 — data usage controls (the settings hub sheet).
+  Future<void> setDataSaver(bool value) async {
+    await update((s) => s.copyWith(dataSaver: value));
+  }
+
+  Future<void> setHighQualityUploads(bool value) async {
+    await update((s) => s.copyWith(highQualityUploads: value));
+  }
+
   Future<void> setPrivateAccount(bool value) async {
     await update((s) => s.copyWith(privateAccount: value));
     final i = DemoData.I.users

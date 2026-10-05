@@ -21,23 +21,27 @@ final creatorStatsProvider = Provider<CreatorStats>((ref) {
   int realReachReel(Reel r) =>
       r.views > 0 ? r.views : (r.likes + r.comments + r.shares + r.saves);
 
-  // v4.4.0: REAL time bucketing — every post/reel lands in the bucket of
-  // the day it was actually created (createdAtMs), not by list position.
+  // v4.4.0: REAL time bucketing — every post lands in the bucket of the
+  // day it was created (minutesAgo is real, aged by the heartbeat), not
+  // by list position. Reels carry createdAtMs directly.
   final now = DateTime.now();
-  final midnight = DateTime(now.year, now.month, now.day);
+  final todayMid = DateTime(now.year, now.month, now.day);
   final reachBuckets = List<int>.filled(7, 0);
-  void bucketAt(int createdAtMs, int value) {
-    final d = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
-    final dayDiff = midnight.difference(DateTime(d.year, d.month, d.day)).inDays;
+  void bucketByMinutesAgo(int minsAgo, int value) {
+    final dayDiff = minsAgo ~/ 1440; // whole days back
     if (dayDiff >= 0 && dayDiff < 7) {
       reachBuckets[6 - dayDiff] += value; // oldest → index 0, today → 6
     }
   }
   for (final p in DemoData.I.posts.where((p) => p.userId == me.id)) {
-    bucketAt(p.createdAtMs, realReach(p));
+    bucketByMinutesAgo(p.minutesAgo, realReach(p));
   }
   for (final r in DemoData.I.reels.where((r) => r.userId == me.id)) {
-    bucketAt(r.createdAtMs, realReachReel(r));
+    final created = DateTime.fromMillisecondsSinceEpoch(r.createdAtMs);
+    final dayDiff = todayMid.difference(DateTime(created.year, created.month, created.day)).inDays;
+    if (dayDiff >= 0 && dayDiff < 7) {
+      reachBuckets[6 - dayDiff] += realReachReel(r);
+    }
   }
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   final todayIdx = (now.weekday - 1) % 7;
@@ -60,7 +64,6 @@ final creatorStatsProvider = Provider<CreatorStats>((ref) {
   // inventing numbers.
   final followerIds = DemoData.I.followGraph[me.id] ?? const <String>{};
   final ageGroups = <String, int>{};
-  final now = DateTime.now();
   for (final fid in followerIds) {
     final u = DemoData.I.users.firstWhere((x) => x.id == fid,
         orElse: () => me);

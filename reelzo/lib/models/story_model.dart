@@ -141,6 +141,20 @@ class StorySticker {
     this.location = '',
     this.mention = '',
   });
+
+  /// v4.4.0 — sticker votes merge from the network copy.
+  StorySticker copyWith({Map<String, int>? votes}) => StorySticker(
+        type: type,
+        question: question,
+        options: options,
+        votes: votes ?? this.votes,
+        sliderValue: sliderValue,
+        emoji: emoji,
+        countdownEnds: countdownEnds,
+        link: link,
+        location: location,
+        mention: mention,
+      );
 }
 
 enum StoryStickerType {

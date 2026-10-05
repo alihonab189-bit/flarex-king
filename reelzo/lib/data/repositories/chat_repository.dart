@@ -345,7 +345,7 @@ class ChatRepositoryImpl implements ChatRepository {
   @override
   Stream<bool> typingStream(String convId) {
     // Fires true while a peer is typing (4s expiry), false otherwise.
-    return RzSync.I.typingChanged.stream.map((_) {
+    return RzSync.I.typingChanged.map((_) {
       final names = RzSync.I.typingNamesFor(convId);
       return names.isNotEmpty;
     }).distinct();

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/demo/demo_data.dart';
 import '../data/repositories/notification_repository.dart';
+import '../models/app_notification.dart';
 import 'auth_providers.dart';
 
 /// v4.4.0 — REAL in-app reminders. The sports board, audio rooms and
