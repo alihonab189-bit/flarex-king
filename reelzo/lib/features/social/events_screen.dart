@@ -84,7 +84,10 @@ Future<void> _persistCreatedEvents(List<RzEvent> list) async {
 }
 
 class EventsScreen extends ConsumerWidget {
-  const EventsScreen({super.key});
+  /// v4.4.0: [initialTab] 1 opens straight into Fundraisers (the explore
+  /// shortcut used to dump users on Discover regardless).
+  final int initialTab;
+  const EventsScreen({super.key, this.initialTab = 0});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -92,6 +95,7 @@ class EventsScreen extends ConsumerWidget {
 
     return DefaultTabController(
       length: 2,
+      initialIndex: initialTab.clamp(0, 1),
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Events'),

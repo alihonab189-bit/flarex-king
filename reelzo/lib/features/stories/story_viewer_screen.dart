@@ -17,6 +17,7 @@ import '../../models/message_model.dart';
 import '../../models/story_model.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_providers.dart';
+import '../../providers/reminders_provider.dart';
 import '../../providers/feed_providers.dart';
 import '../../providers/music_providers.dart';
 import '../../providers/stories_providers.dart';
@@ -174,6 +175,16 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
     ref
         .read(storiesRepoProvider)
         .votePoll(story.id, stickerIndex, opts[optionIndex]);
+    // v4.4.0: the vote ROUTES to the story owner — poll results were
+    // device-local, so the owner never saw anyone else's votes.
+    if (RzSync.I.attached) {
+      RzSync.I.sendStoryVote(
+        ownerId: widget.userId,
+        storyId: story.id,
+        stickerIdx: stickerIndex,
+        choice: optionIndex,
+      );
+    }
     final votes = ref.read(storyVotesProvider);
     ref.read(storyVotesProvider.notifier).state = {
       ...votes,
@@ -185,18 +196,23 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
   /// Countdown Remind — creates a REAL in-app notification.
   void _remindCountdown(String storyId) {
     final title = _group?.items[_index].text ?? 'Countdown';
-    DemoData.I.notifications.insert(
-      0,
-      RzNotification(
-        id: 'n_${DateTime.now().millisecondsSinceEpoch}',
-        actorId: widget.userId,
-        type: NotificationType.storyInteraction,
-        text: '⏰ Reminder set — we\u2019ll ping you when the countdown ends',
-        targetId: '/story/${widget.userId}',
-        minutesAgo: 0,
-      ),
-    );
-    ref.read(notificationsProvider.notifier).syncFromRepo();
+    // v4.4.0 FIX: "remind me" used to insert a notification CLAIMING a
+    // ping would come — nothing was ever scheduled. It now sets a real
+    // reminder that fires when the countdown sticker ends.
+    final item = _group?.items[_index];
+    final ends = item?.stickers
+        .map((s) => s.countdownEnds)
+        .whereType<DateTime>()
+        .toList();
+    final delay = (ends != null && ends.isNotEmpty)
+        ? ends.first.difference(DateTime.now()).inMilliseconds
+        : 0;
+    ref.read(remindersProvider.notifier).schedule(
+          id: 'story_cd_$storyId',
+          delayMs: delay > 0 ? delay : 60000,
+          title: 'Countdown ended',
+          body: '"$title" just ended — take a look',
+        );
     snackbar(context, 'Reminder set for "$title" ⏰');
   }
 
@@ -544,8 +560,19 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
                               sticker: story.stickers[si],
                               sliderVal: _sliderVal,
                               votedIndex: _votedIndex,
-                              onSlider: (v) =>
-                                  setState(() => _sliderVal = v),
+                              onSlider: (v) {
+                                setState(() => _sliderVal = v);
+                                // v4.4.0: slider answers reach the owner
+                                // (debounced by drag; the last value wins).
+                                if (RzSync.I.attached) {
+                                  RzSync.I.sendStoryVote(
+                                    ownerId: widget.userId,
+                                    storyId: story.id,
+                                    stickerIdx: si,
+                                    slider: (v * 100).round(),
+                                  );
+                                }
+                              },
                               onVote: (i) => _castVote(story, si, i),
                               onRemind: () => _remindCountdown(story.id),
                               onAsk: (text) => _answerQuestion(story.id, text),
@@ -865,7 +892,7 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
                         color: RzColors.textPrimary)),
                 onTap: () {
                   Clipboard.setData(ClipboardData(
-                      text: 'https://flarex.app/story/${widget.userId}'));
+                      text: 'Open FLAREX KING → Stories → ${widget.userId}'));
                   Navigator.pop(ctx);
                   snackbar(context, 'Link copied 🔗');
                 },

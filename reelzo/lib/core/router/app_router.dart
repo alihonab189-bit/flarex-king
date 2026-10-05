@@ -161,6 +161,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/audio-room/:id', builder: (c, s) => AudioRoomScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/marketplace', builder: (c, s) => const MarketplaceScreen()),
       GoRoute(path: '/events', builder: (c, s) => const EventsScreen()),
+      GoRoute(
+          path: '/events/fundraisers',
+          builder: (c, s) => const EventsScreen(initialTab: 1)),
       GoRoute(path: '/music-picker', builder: (c, s) => const MusicPickerScreen()),
       GoRoute(path: '/hashtag/:tag', builder: (c, s) => HashtagScreen(tag: s.pathParameters['tag']!)),
       GoRoute(path: '/qr-code', builder: (c, s) => const QrScreen()),

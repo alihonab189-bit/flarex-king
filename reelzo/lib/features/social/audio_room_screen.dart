@@ -229,8 +229,37 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
     setState(() {});
   }
 
+  void _applyLocalRoom(AudioRoom updated) {
+    final i =
+        DemoData.I.cloudRooms.indexWhere((r) => r.id == widget.id);
+    if (i >= 0) DemoData.I.cloudRooms[i] = updated;
+    setState(() => _room = updated);
+    unawaited(RzSync.I
+        .pushRoom(updated.toJson())
+        .catchError((_) {}));
+  }
+
+  AudioRoom _room() =>
+      _room ??
+      _lookup() ??
+      const AudioRoom(id: '', title: '', topic: '', hostId: '');
+
   Future<void> _startTalk() async {
     if (_talking) return;
+    // v4.4.0 FIX: the stage was decorative — anyone could talk while the
+    // ON STAGE grid lied. The host (and promoted speakers) talk; everyone
+    // else RAISES A HAND, which the host sees live and can promote.
+    final room = _room();
+    final me = DemoData.I.currentUserId;
+    final isSpeaker = room.hostId == me || room.speakerIds.contains(me);
+    if (!isSpeaker) {
+      unawaited(RzSync.I.sendRoomControl(
+        roomId: widget.id,
+        act: 'hand',
+      ));
+      rzToast('✋ Hand raised — the host can invite you to speak');
+      return;
+    }
     if (!await RzPermissions.ensureMicrophone()) {
       rzToast('Microphone permission needed to speak', error: true);
       return;
@@ -389,6 +418,43 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
                       const _SectionLabel('ON STAGE'),
                       const SizedBox(height: 12),
                       _SeatGrid(ids: room.speakerIds),
+                      // v4.4.0: raised hands are REAL — the host sees
+                      // them live and promotes with one tap.
+                      if (room.raisedHands.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        const _SectionLabel('✋ RAISED HANDS'),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final uid in room.raisedHands)
+                              ActionChip(
+                                avatar: const Icon(Icons.front_hand_rounded,
+                                    size: 15, color: RzColors.accent),
+                                label: Text(_nameOf(uid),
+                                    style: const TextStyle(fontSize: 11)),
+                                onPressed: room.hostId ==
+                                    DemoData.I.currentUserId
+                                    ? () {
+                                        RzSync.I.sendRoomControl(
+                                          roomId: widget.id,
+                                          act: 'promote',
+                                          target: uid,
+                                        );
+                                        final updated = room.copyWith(
+                                          speakerIds: [...room.speakerIds, uid],
+                                          raisedHands: room.raisedHands
+                                              .where((h) => h != uid)
+                                              .toSet(),
+                                        );
+                                        _applyLocalRoom(updated);
+                                      }
+                                    : null,
+                              ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       _SectionLabel('LIVE THREAD — ${_msgs.length}'),
                       const SizedBox(height: 10),

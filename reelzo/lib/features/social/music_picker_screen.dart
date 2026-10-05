@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import '../../data/demo/demo_data.dart';
+import '../../data/services/rz_sync.dart';
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +20,18 @@ import '../../core/router/app_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/utils/media_picker.dart';
 import '../../core/utils/audio_selection.dart';
+
+/// v4.4.0 — real use counts: posts+reels that actually attach the track.
+int _realUses(String title) {
+  var n = 0;
+  for (final p in DemoData.I.posts) {
+    if ((p.music ?? '').toLowerCase() == title.toLowerCase()) n++;
+  }
+  for (final r in DemoData.I.reels) {
+    if (r.audio.name.toLowerCase() == title.toLowerCase()) n++;
+  }
+  return n;
+}
 
 /// Music picker — trending sounds + YOUR uploaded tracks. Every trending /
 /// discover track ships with REAL bundled audio: tap a tile to hear it and
@@ -350,7 +365,9 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
             ),
           ),
 
-          _SectionTitle('🔥 TRENDING IN YOUR REGION'),
+          // v4.4.0: "TRENDING IN YOUR REGION" claimed region data that
+          // does not exist — honest title now.
+          _SectionTitle('🔥 FLAREX SOUNDS'),
           for (final t in trending)
             _Track(t, preKey: preKey(_isPreselected(t.title))),
           _SectionTitle('DISCOVER MORE'),
@@ -383,11 +400,16 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
       if (file == null || file.path == null) return;
       final name = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
       final persisted = await RzMediaPicker.saveAudio(file.path!);
+      // v4.4.0 FIX: uploaded tracks stayed device-local file paths —
+      // only bundled tracks played on other devices. Uploads now land in
+      // the 3GB vault too (vault:// ref travels with every post/reel).
+      final vaultRef = await RzSync.I.uploadImageFile(persisted,
+          mime: 'audio/mp4');
       await ref.read(uploadedTracksProvider.notifier).add(UploadedTrack(
             id: 'up_${const Uuid().v4().substring(0, 8)}',
             title: name,
             artist: 'You',
-            path: persisted,
+            path: vaultRef ?? persisted,
             addedAtMs: DateTime.now().millisecondsSinceEpoch,
           ));
       if (mounted) {
@@ -499,7 +521,9 @@ class _MusicPickerScreenState extends ConsumerState<MusicPickerScreen> {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text('${t.artist} · ${RzFormatters.compact(t.uses)} reels · ${t.secs}s',
+                // v4.4.0: use counts are REAL (computed from posts that
+                // actually attach the track), not invented popularity.
+                Text('${t.artist} · ${RzFormatters.compact(_realUses(t.title))} uses · ${t.secs}s',
                     style: const TextStyle(
                         fontSize: 10.5, color: RzColors.textSecondary)),
                 const SizedBox(height: 8),

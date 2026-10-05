@@ -1,3 +1,5 @@
+import '../../data/services/rz_mesh.dart';
+import '../../data/services/rz_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -647,6 +649,20 @@ class _PostComposerState extends ConsumerState<_PostComposer> {
     }
     if (_commentsOff) {
       ref.read(contentRepoProvider).toggleCommentsOff(post.id);
+    }
+    // v4.4.0 FIX: the collab INVITE was a lie — a co-author badge appeared
+    // on a post the other person never agreed to. A real routed invite
+    // goes out now; the badge claims acceptance only after they accept.
+    if (collabWith != null && RzSync.I.attached) {
+      unawaited(RzMesh.I.sendTo(collabWith, {
+        't': 'collab',
+        'act': 'invite',
+        'fromName': DemoData.I.me.username,
+        'postId': post.id,
+        'preview': caption.isEmpty
+            ? '✨ New collab post'
+            : (caption.length > 60 ? caption.substring(0, 60) : caption),
+      }));
     }
     ref.read(feedProvider.notifier).addPost(post);
 

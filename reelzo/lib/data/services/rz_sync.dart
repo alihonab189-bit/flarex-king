@@ -1098,6 +1098,25 @@ class RzSync {
     });
   }
 
+  /// v4.4.0 — poll/slider votes on a story route to the OWNER (the old
+  /// votes died on the voter's device; the owner's poll never moved).
+  Future<void> sendStoryVote({
+    required String ownerId,
+    required String storyId,
+    required int stickerIdx,
+    int? choice,
+    int? slider,
+  }) =>
+      RzMesh.I.sendTo(ownerId, {
+        't': 'story-vote',
+        'ownerId': ownerId,
+        'storyId': storyId,
+        'stickerIdx': stickerIdx,
+        if (choice != null) 'choice': choice,
+        if (slider != null) 'slider': slider,
+        'viewer': _uid,
+      });
+
   /// v4.4.0: the owner ACCEPTED my request — my device learns instantly.
   Future<void> sendFollowAccept(String requesterId) =>
       RzMesh.I.sendTo(requesterId, {'t': 'follow-accept'});
@@ -1531,6 +1550,30 @@ class RzSync {
   }
 
   /// Walkie-talkie voice segment — broadcast to the room over the mesh.
+  /// v4.4.0 — room stage control: raise/lower hand, promote/demote,
+  /// join/leave presence (routed to the host; the host node is
+  /// authoritative and gossips out).
+  Future<void> sendRoomControl({
+    required String roomId,
+    required String act,
+    String? target,
+  }) async {
+    final room = RzNodeDB.I.peek('${RzDbPaths.nRooms}/$roomId') as Map?;
+    final hostId = '${room?['hostId'] ?? ''}';
+    final env = {
+      't': 'room-ctl',
+      'roomId': roomId,
+      'act': act,
+      if (target != null) 'target': target,
+    };
+    if (hostId == _uid || hostId.isEmpty) {
+      // I AM the host — apply locally through the same handler.
+      await _onRoomControl(env, _uid ?? '');
+    } else {
+      unawaited(RzMesh.I.sendTo(hostId, env));
+    }
+  }
+
   Future<void> pushRoomAudio(String roomId, String seq, String b64,
       {String uid = ''}) {
     RzMesh.I.broadcastEnvelope({

@@ -309,7 +309,7 @@ class _SportsStrip extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
           child: Row(
             children: [
-              const Text('🏏 Sports · LIVE',
+              const Text('🏏 FLAREX LEAGUE · LIVE',
                   style: TextStyle(
                       fontFamily: ReelzoTheme.fontFamily,
                       fontSize: 12,

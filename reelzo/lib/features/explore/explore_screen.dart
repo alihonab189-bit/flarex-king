@@ -91,7 +91,7 @@ class ExploreScreen extends ConsumerWidget {
                         Color(0xFF34D399),
                         Color(0xFF059669)
                       ]),
-                      onTap: () => context.push('/events')),
+                      onTap: () => context.push('/events/fundraisers')),
                   _Shortcut(
                       icon: Icons.music_note_rounded,
                       label: 'Music',

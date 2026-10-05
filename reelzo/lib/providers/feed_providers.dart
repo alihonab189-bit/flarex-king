@@ -249,8 +249,25 @@ final trendingTagsProvider = Provider<List<String>>((ref) {
   return tags.take(12).toList();
 });
 
-final trendingAudioProvider =
-    Provider<List<String>>((ref) => DemoData.I.trendingAudio);
+final trendingAudioProvider = Provider<List<String>>((ref) {
+  ref.watch(feedProvider);
+  // v4.4.0 FIX: this returned a seeded list that is EMPTY in real mode,
+  // so the "Trending audio" discover section silently vanished. It now
+  // ranks the tracks actually attached to real posts/reels.
+  final counts = <String, int>{};
+  for (final p in DemoData.I.posts) {
+    final m = p.music;
+    if (m != null && m.isNotEmpty) counts[m] = (counts[m] ?? 0) + 1;
+  }
+  for (final r in DemoData.I.reels) {
+    if (r.audio.name.isNotEmpty) {
+      counts[r.audio.name] = (counts[r.audio.name] ?? 0) + 1;
+    }
+  }
+  final ranked = counts.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  return ranked.map((e) => e.key).toList();
+});
 
 final suggestedUsersProvider = Provider<List<RzUser>>((ref) {
   ref.watch(usersVersionProvider); // follow toggles refresh suggestions
@@ -302,7 +319,10 @@ final searchProvider = FutureProvider.autoDispose
           a.name.toLowerCase().contains(q) ||
           a.artist.toLowerCase().contains(q))
       .toList();
-  final tags = DemoData.I.trendingTags
+  // v4.4.0 FIX: the Tags tab searched only the (empty) seeded list, so
+  // hashtags that exist on real posts returned nothing. Real ranking now.
+  final tags = ref.watch(trendingTagsProvider) as List<String>;
+  final tagHits = tags
       .where((t) => t.toLowerCase().contains(q))
       .toList();
   final places = DemoData.I.posts
@@ -311,7 +331,7 @@ final searchProvider = FutureProvider.autoDispose
       .toSet()
       .toList();
   return SearchResult(
-      users: users, posts: posts, reels: reels, audio: audio, tags: tags, places: places);
+      users: users, posts: posts, reels: reels, audio: audio, tags: tagHits, places: places);
 });
 
 class SearchResult {
