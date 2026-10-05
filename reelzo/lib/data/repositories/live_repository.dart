@@ -73,8 +73,15 @@ class LiveRepository {
         final i = DemoData.I.lives.indexWhere((l) => l.id == sessionId);
         if (i < 0) return;
         final l = DemoData.I.lives[i];
+        // v4.4.0: viewers is a REAL roster map (uid → presence) — the
+        // count comes from its length; the old `.sv` increments stored a
+        // corrupt literal Map and every count read back as 0.
+        final vm = v['viewers'];
+        final viewerCount = vm is Map
+            ? vm.length
+            : (vm is num ? vm.toInt() : l.viewers);
         DemoData.I.lives[i] = l.copyWith(
-          viewers: (v['viewers'] as num?)?.toInt() ?? l.viewers,
+          viewers: viewerCount,
           totalHearts:
               (v['totalHearts'] as num?)?.toInt() ?? l.totalHearts,
           giftEarnings:
@@ -129,6 +136,22 @@ class LiveRepository {
   Stream<int> heartStream(String sessionId) {
     _heartBus.putIfAbsent(
         sessionId, () => StreamController<int>.broadcast());
+    // v4.4.0: remote hearts pulse the overlay too — the host's session
+    // node is watched and every totalHearts increase emits a pulse.
+    if (RzSync.I.attached && !_liveSubs.containsKey('h_$sessionId')) {
+      var last = -1;
+      _liveSubs['h_$sessionId'] = RzNodeDB.I.listen(
+          '${RzDbPaths.nLives}/${hostUidOf(sessionId)}', onSnapshot: (v) {
+        if (v is! Map) return;
+        final hearts = (v['totalHearts'] as num?)?.toInt() ?? 0;
+        if (last >= 0 && hearts > last) {
+          for (var i = 0; i < (hearts - last).clamp(0, 6); i++) {
+            _heartBus[sessionId]?.add(hearts);
+          }
+        }
+        last = hearts;
+      });
+    }
     return _heartBus[sessionId]!.stream;
   }
 
@@ -139,12 +162,12 @@ class LiveRepository {
       DemoData.I.lives[i] =
           DemoData.I.lives[i].copyWith(totalHearts: DemoData.I.lives[i].totalHearts + 1);
     }
-    // REAL: atomic server-side increment — safe with many viewers at once
-    // (last-writer-wins PUTs would silently drop hearts).
+    // v4.4.0: the heart is routed to the HOST device, which owns the
+    // session counter (the old `.sv` increment corrupted the local DB).
     if (RzSync.I.attached) {
-      _cloudL(RzNodeDB.I.patch({
-        '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/totalHearts':
-            {'.sv': {'increment': 1}},
+      _cloudL(RzMesh.I.sendTo(hostUidOf(sessionId), {
+        't': 'live-heart',
+        'liveId': hostUidOf(sessionId),
       }));
     }
   }
@@ -176,32 +199,80 @@ class LiveRepository {
       userId: DemoData.I.currentUserId,
       text: 'sent a $gift 🎁',
     ));
-    // REAL cross-device gift economy: the counter increments atomically on
-    // the session node; the HOST device hears the change and credits its
-    // own wallet — the viewer's device never touches the host's money.
+    // v4.4.0: gifts travel to the HOST (real cross-device economy — the
+    // corrupt `.sv` literal is gone).
     if (RzSync.I.attached) {
-      _cloudL(RzNodeDB.I.patch({
-        '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/giftEarnings':
-            {'.sv': {'increment': coins}},
+      _cloudL(RzMesh.I.sendTo(hostUidOf(sessionId), {
+        't': 'live-gift',
+        'liveId': hostUidOf(sessionId),
+        'coins': coins,
       }));
     }
   }
 
-  /// REAL viewer join/leave — atomic ±1 on the session node. Called by the
-  /// room notifier on build/dispose so the count reflects actual presence.
+  /// v4.4.0 REAL viewer presence: join/leave ride routed envelopes to the
+  /// host, which maintains the roster map on its session node. Counts and
+  /// the viewer SHEET finally show real people (the old `.sv` ±1s wrote
+  /// corrupt literal maps into device-local DBs).
   void viewerJoined(String sessionId) {
     if (!RzSync.I.attached) return;
-    _cloudL(RzNodeDB.I.patch({
-      '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/viewers':
-          {'.sv': {'increment': 1}},
+    final me = DemoData.I.currentUserId;
+    if (hostUidOf(sessionId) == me) return; // host is always present
+    _cloudL(RzMesh.I.sendTo(hostUidOf(sessionId), {
+      't': 'live-ctl',
+      'liveId': hostUidOf(sessionId),
+      'act': 'join',
+      'name': DemoData.I.me.name,
+      'handle': DemoData.I.me.username,
     }));
   }
 
   void viewerLeft(String sessionId) {
     if (!RzSync.I.attached) return;
-    _cloudL(RzNodeDB.I.patch({
-      '${RzDbPaths.nLives}/${hostUidOf(sessionId)}/viewers':
-          {'.sv': {'increment': -1}},
+    final me = DemoData.I.currentUserId;
+    if (hostUidOf(sessionId) == me) return;
+    _cloudL(RzMesh.I.sendTo(hostUidOf(sessionId), {
+      't': 'live-ctl',
+      'liveId': hostUidOf(sessionId),
+      'act': 'leave',
+    }));
+  }
+
+  /// v4.4.0: host invites a viewer as a guest — routed invite with a real
+  /// accept flow on the invitee's device.
+  void inviteGuest(String sessionId, String userId) {
+    if (!RzSync.I.attached) return;
+    _cloudL(RzMesh.I.sendTo(userId, {
+      't': 'live-ctl',
+      'liveId': hostUidOf(sessionId),
+      'act': 'guest-invite',
+      'fromName': DemoData.I.me.username,
+    }));
+  }
+
+  /// v4.4.0: invitee accepts the guest invitation.
+  void acceptGuestInvite(String sessionId) {
+    if (!RzSync.I.attached) return;
+    _cloudL(RzMesh.I.sendTo(hostUidOf(sessionId), {
+      't': 'live-ctl',
+      'liveId': hostUidOf(sessionId),
+      'act': 'guest-accept',
+      'name': DemoData.I.me.name,
+      'handle': DemoData.I.me.username,
+    }));
+  }
+
+  /// v4.4.0: host removes (kicks) a viewer — they are dropped from the
+  /// roster and blocked from rejoining for this session.
+  void kickViewer(String sessionId, String userId) {
+    if (!RzSync.I.attached) return;
+    _cloudL(RzMesh.I.sendTo(hostUidOf(sessionId) == DemoData.I.currentUserId
+        ? userId
+        : hostUidOf(sessionId), {
+      't': 'live-ctl',
+      'liveId': hostUidOf(sessionId),
+      'act': 'kick',
+      'target': userId,
     }));
   }
 
@@ -245,27 +316,38 @@ class LiveRepository {
     }
     // REAL broadcast presence + notify EVERY follower on the network.
     if (RzSync.I.attached) {
-      _cloudL(RzSync.I.pushLiveStart(title: title, category: category));
-      final followerIds = DemoData.I.followGraph.entries
-          .where((e) => e.value.contains(me))
-          .map((e) => e.key)
-          .toList();
-      if (followerIds.isNotEmpty) {
-        final patch = <String, dynamic>{};
-        final now = DateTime.now().millisecondsSinceEpoch;
-        for (final fid in followerIds) {
-          patch['${RzDbPaths.nNotifications}/$fid/n_live_$now'] = {
-            'type': 'live',
-            'from': me,
-            'fromName': DemoData.I.me.username,
-            'targetId': s.id,
-            'text': 'is live: $title',
-            'ts': now,
-            'read': false,
-          };
+      // v4.4.0: the cover is vault-published so remote live cards render
+      // a real thumbnail (they showed broken Image.asset('') before).
+      _cloudL(() async {
+        String? coverRef;
+        if (cover != null && cover.startsWith('/') && !cover.startsWith('vault://')) {
+          coverRef = await RzSync.I.uploadImageFile(cover);
         }
-        _cloudL(RzNodeDB.I.patch(patch));
-      }
+        await RzSync.I.pushLiveStart(
+          title: title,
+          category: category,
+          cover: coverRef,
+          allowComments: allowComments,
+          allowGuests: allowGuests,
+        );
+        // v4.4.0: follower notifications are ROUTED envelopes now — the
+        // old DB patch wrote into MY database (nodes named after my
+        // followers) and no follower ever received anything.
+        final followerIds = DemoData.I.followGraph.entries
+            .where((e) => e.value.contains(me))
+            .map((e) => e.key)
+            .toList();
+        for (final fid in followerIds) {
+          await RzMesh.I.sendTo(fid, {
+            't': 'notify',
+            'kind': 'live',
+            'fromName': DemoData.I.me.username,
+            'from': me,
+            'targetId': s.id,
+            'preview': 'is live: $title',
+          });
+        }
+      }());
     }
     return s;
   }
@@ -295,6 +377,28 @@ class LiveRepository {
         comments: l.comments
             .where((x) => !(x.userId == c.userId && x.text == c.text))
             .toList());
+    // v4.4.0: the moderation is REAL — the comment node is deleted and
+    // every other device drops it (was a local edit the ticker ignored).
+    if (RzSync.I.attached) {
+      _cloudL(() async {
+        final v = RzNodeDB.I.peek('${RzDbPaths.nLiveComments}/$sessionId');
+        if (v is Map) {
+          for (final e in v.entries) {
+            final cm = e.value;
+            if (cm is Map &&
+                '${cm['uid']}' == c.userId &&
+                '${cm['text']}' == c.text) {
+              await RzNodeDB.I
+                  .remove('${RzDbPaths.nLiveComments}/$sessionId/${e.key}');
+              RzMesh.I.broadcastEnvelope({
+                't': 'obj-del',
+                'path': '${RzDbPaths.nLiveComments}/$sessionId/${e.key}',
+              });
+            }
+          }
+        }
+      }());
+    }
   }
 
   void blockViewer(String sessionId, String userId) {

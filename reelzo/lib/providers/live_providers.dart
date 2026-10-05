@@ -188,3 +188,12 @@ class LiveRoomNotifier extends FamilyNotifier<LiveRoomState, String> {
     state = state.copyWith(session: fresh);
   }
 }
+
+
+/// v4.4.0 — REAL heart pulses for the floating-hearts overlay. Emits on
+/// every actual heart tap (local + remote echo) — the old overlay ran on
+/// a fake Stream.periodic regardless of anyone tapping.
+final liveHeartPulseProvider = StreamProvider.family
+    .autoDispose<int, String>((ref, sessionId) {
+  return ref.read(liveRepoProvider).heartStream(sessionId);
+});

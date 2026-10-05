@@ -1399,29 +1399,39 @@ class RzSync {
   Future<void> pushLiveStart({
     required String title,
     required String category,
+    String? cover,
+    bool allowComments = true,
+    bool allowGuests = true,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await RzNodeDB.I.patch({
-      '${RzDbPaths.nLives}/$_uid': {
-        'id': 'live_$_uid',
-        'title': title,
-        'category': category,
-        'startedAt': now,
-        'viewers': 1,
-        'thumbnail': '',
-      }
-    });
+    final node = {
+      'id': 'live_$_uid',
+      'hostId': _uid,
+      'title': title,
+      'category': category,
+      'startedAt': now,
+      // v4.4.0: the roster is a REAL map — the host is its first entry;
+      // remote joins append via live-ctl envelopes.
+      'viewers': {
+        _uid: {
+          'name': DemoData.I.me.name,
+          'handle': DemoData.I.me.username,
+          'ts': now,
+        }
+      },
+      // v4.4.0: the real cover (vault ref) travels — remote live cards
+      // rendered broken Image.asset('') tiles before.
+      'thumbnail': cover,
+      'totalHearts': 0,
+      'giftEarnings': 0,
+      'allowComments': allowComments,
+      'allowGuests': allowGuests,
+    };
+    await RzNodeDB.I.put('${RzDbPaths.nLives}/$_uid', node);
     RzMesh.I.broadcastEnvelope({
       't': 'obj',
       'path': '${RzDbPaths.nLives}/$_uid',
-      'data': {
-        'id': 'live_$_uid',
-        'title': title,
-        'category': category,
-        'startedAt': now,
-        'viewers': 1,
-        'thumbnail': '',
-      },
+      'data': node,
     });
   }
 
@@ -1517,21 +1527,26 @@ class RzSync {
   }
 
   /// Live video frame — broadcast to the mesh; viewers receive instantly.
-  Future<void> pushLiveFrame(String liveId, String b64) {
+  Future<void> pushLiveFrame(String liveId, String b64, {String sub = 'f'}) {
     RzMesh.I.broadcastEnvelope({
       't': 'frame',
       'liveId': liveId,
+      'sub': sub,
       'b64': b64,
       'ts': DateTime.now().millisecondsSinceEpoch,
     });
-    return RzNodeDB.I.put('${RzDbPaths.nLiveFrames}/$liveId/f',
+    return RzNodeDB.I.put('${RzDbPaths.nLiveFrames}/$liveId/$sub',
         {'b64': b64, 'ts': DateTime.now().millisecondsSinceEpoch});
   }
 
   // ── SAVES / REPORTS ───────────────────────────────────────────────────
-  Future<void> pushSave(String postId, String? collection) => RzNodeDB.I.patch({
-        '${RzDbPaths.nSaves}/$_uid/$postId': collection ?? null,
-      }..removeWhere((k, v) => v == null));
+  // v4.4.0 FIX: the old `..removeWhere((k, v) => v == null)` stripped the
+  // null entries — UNSAVING never deleted the DB node and saves
+  // resurrected on every merge (same class of bug as unfollow).
+  Future<void> pushSave(String postId, String? collection) =>
+      RzNodeDB.I.patch({
+        '${RzDbPaths.nSaves}/$_uid/$postId': collection,
+      });
 
   Future<void> pushReport(String target, String reason, String detail) =>
       RzNodeDB.I.put(
@@ -1557,8 +1572,11 @@ class RzSync {
           await _deliverNotification(env, from);
           break;
         case 'frame':
+          // v4.4.0: guests stream into their own sub-node (g_<uid>) so a
+          // multi-host live renders every camera; hosts use 'f'.
+          final sub = '${env['sub'] ?? 'f'}';
           await RzNodeDB.I.put(
-              '${RzDbPaths.nLiveFrames}/${env['liveId']}/f',
+              '${RzDbPaths.nLiveFrames}/${env['liveId']}/$sub',
               {'b64': env['b64'], 'ts': env['ts']});
           break;
         case 'room-audio':
@@ -1683,8 +1701,23 @@ class RzSync {
           // increment wrote a corrupt literal map into the local DB).
           final liveId = '${env['liveId'] ?? ''}';
           if (liveId.isNotEmpty) {
-            await RzNodeDB.I.increment('${RzDbPaths.nLives}/$liveId/hearts', 1);
+            await RzNodeDB.I.increment(
+                '${RzDbPaths.nLives}/$liveId/totalHearts', 1);
             await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/updatedAt',
+                DateTime.now().millisecondsSinceEpoch);
+          }
+          break;
+        case 'live-gift':
+          // v4.4.0 — the gift economy crosses devices: coins credit the
+          // HOST's session node (the host device owns its wallet math).
+          final gliveId = '${env['liveId'] ?? ''}';
+          if (gliveId.isNotEmpty) {
+            final coins = (env['coins'] as num?)?.toInt() ?? 0;
+            await RzNodeDB.I.increment(
+                '${RzDbPaths.nLives}/$gliveId/giftEarnings', coins);
+            await RzNodeDB.I.increment(
+                '${RzDbPaths.nLives}/$gliveId/totalHearts', 5);
+            await RzNodeDB.I.put('${RzDbPaths.nLives}/$gliveId/updatedAt',
                 DateTime.now().millisecondsSinceEpoch);
           }
           break;

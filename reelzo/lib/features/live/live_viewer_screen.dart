@@ -11,11 +11,12 @@ import 'package:go_router/go_router.dart';
 import 'package:image/image.dart' as im;
 
 import '../../core/theme/app_colors.dart';
+import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_paths.dart';
+import '../../models/user_model.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
-import '../../data/services/rz_paths.dart';
-import '../../data/services/rz_node_db.dart';
 import '../../data/services/rz_sync.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/live_providers.dart';
@@ -222,11 +223,13 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
             ),
           ),
 
-          // Hearts overlay
+          // Hearts overlay — v4.4.0 FIX: this used to feed the overlay a
+          // Stream.periodic so hearts floated constantly with nobody
+          // tapping (ambient theatre). It pulses on REAL heart taps now
+          // (mine instantly, remote taps via the routed live-heart echo).
           Positioned.fill(
             child: HeartsOverlay(
-              pulse: Stream.periodic(
-                  const Duration(milliseconds: 900), (i) => i),
+              pulse: ref.watch(liveHeartPulseProvider(widget.id)),
             ),
           ),
 
@@ -1152,16 +1155,19 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
     );
   }
 
-  /// Host/moderator: who's in the room — the session's REAL follower
-  /// roster (minus blocked users). Block removes & bans a viewer;
-  /// Add moderator promotes them to pin/remove comments.
+  /// Host/moderator: who's in the room — the REAL viewer roster that
+  /// remote devices announced through live-ctl envelopes (the old sheet
+  /// listed the host's FOLLOWERS as viewers: fabricated presence).
   void _viewersSheet(BuildContext context) {
     final room = ref.read(liveRoomProvider(widget.id));
     final blocked = ref.read(blockedUsersProvider);
-    final roster = [
-      for (final id in DemoData.I.followerIds(room.session.hostId))
-        if (!blocked.contains(id) && id != DemoData.I.currentUserId)
-          ref.read(userByIdProvider(id)),
+    final vm = RzNodeDB.I.peek('${RzDbPaths.nLives}/${room.session.hostId}/viewers');
+    final roster = <RzUser>[
+      if (vm is Map)
+        for (final e in vm.entries)
+          if ('${e.key}' != room.session.hostId &&
+              !blocked.contains('${e.key}'))
+            ref.read(userByIdProvider('${e.key}')),
     ];
     final promoted = <String>{};
     showModalBottomSheet(
