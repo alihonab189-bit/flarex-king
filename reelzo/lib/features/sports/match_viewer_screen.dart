@@ -14,6 +14,8 @@ import '../../core/utils/formatters.dart';
 import '../../models/reel_ad_catalog.dart';
 import '../../models/sports_model.dart';
 import '../../data/demo/demo_data.dart';
+// v4.4.0: this board is the OFFICIAL FLAREX LEAGUE simulation broadcast —
+// original franchises, honest labelling, zero real-world league branding.
 import '../../data/services/rz_chunk_vault.dart';
 import '../../data/services/rz_paths.dart';
 import '../../data/services/rz_node_db.dart';

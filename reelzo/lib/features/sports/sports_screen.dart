@@ -8,9 +8,10 @@ import '../../core/utils/formatters.dart';
 import '../../models/sports_model.dart';
 import '../../models/live_model.dart';
 import '../../providers/sports_providers.dart';
+import '../../providers/reminders_provider.dart';
 import '../../core/router/app_router.dart';
 
-/// Sports hub — LIVE now, upcoming & results across IPL, football,
+/// Sports hub — LIVE now, upcoming & results across the FLAREX LEAGUE,
 /// kabaddi and hockey. ALL matches FREE (ad-supported) — the paid tier
 /// returns once a merchant account is wired up.
 class SportsScreen extends ConsumerWidget {
@@ -151,7 +152,25 @@ class _MatchCard extends ConsumerWidget {
     const locked = false;
 
     return GestureDetector(
-      onTap: () => context.push('/match/${m.id}'),
+      onTap: () {
+        // v4.4.0: "Set reminder & watch live" now actually SETS a real
+        // reminder — it fires as a notification when kickoff is due (the
+        // old button just navigated and promised nothing).
+        if (m.status == MatchStatus.upcoming && m.startsInMins > 0) {
+          ref.read(remindersProvider.notifier).schedule(
+                id: 'match_${m.id}',
+                delayMs: m.startsInMins * 60 * 1000,
+                title: '${m.teamA.short} vs ${m.teamB.short}',
+                body: 'Kick-off! Watch live now',
+              );
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+                'Reminder set — ${m.teamA.short} vs ${m.teamB.short} in ${m.startsInMins} min'),
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
+        context.push('/match/${m.id}');
+      },
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -258,7 +277,13 @@ class _MatchCard extends ConsumerWidget {
                             const Icon(Icons.visibility_rounded,
                                 size: 11, color: RzColors.textTertiary),
                             const SizedBox(width: 3),
-                            Text('${RzFormatters.compact(m.viewers)} watching',
+                            // v4.4.0: fake viewer counts removed — the
+                            // real social layer is the match chat room.
+                            Text(m.status == MatchStatus.live
+                                ? 'Match chat open'
+                                : m.status == MatchStatus.upcoming
+                                    ? 'Set a reminder'
+                                    : 'Full time',
                                 style: const TextStyle(
                                     color: RzColors.textTertiary,
                                     fontSize: 9.5)),

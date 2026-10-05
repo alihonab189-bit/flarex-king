@@ -1467,6 +1467,14 @@ class RzSync {
     return RzNodeDB.I.put('${RzDbPaths.nMarket}/${j['id']}', j);
   }
 
+  /// v4.4.0 — listing deletion is REAL: node removed + obj-del so peers
+  /// drop it instead of resurrecting it on the next gossip pull.
+  Future<void> deleteMarketItem(String id) {
+    RzMesh.I.broadcastEnvelope(
+        {'t': 'obj-del', 'path': '${RzDbPaths.nMarket}/$id'});
+    return RzNodeDB.I.remove('${RzDbPaths.nMarket}/$id');
+  }
+
   Future<void> pushEvent(Map<String, dynamic> j) {
     RzMesh.I.broadcastEnvelope(
         {'t': 'obj', 'path': '${RzDbPaths.nEvents}/${j['id']}', 'data': j});

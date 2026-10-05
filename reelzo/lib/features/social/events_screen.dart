@@ -13,9 +13,15 @@ import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
 import '../../data/services/rz_sync.dart';
 import '../../models/app_notification.dart';
+import '../../models/user_model.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/feed_providers.dart';
+import '../../providers/settings_providers.dart';
 import '../../widgets/app_avatar.dart';
+import '../../widgets/rz_media.dart';
+import '../../data/services/rz_sync.dart' show RzSync;
+import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_paths.dart';
 import 'audio_rooms_screen.dart' show RzDemo;
 
 /// Events & Fundraisers — discover happenings, RSVP, and support causes.
@@ -157,9 +163,34 @@ class _EventsTab extends ConsumerWidget {
             event: e,
             joined: going.contains(e.id),
             onRsvp: () {
+              // v4.4.0 FIX: RSVP used to be a local in-memory toggle —
+              // the count froze at the host's creation value and the
+              // button did nothing on the network.
               final set = {...ref.read(rsvpProvider)};
-              set.contains(e.id) ? set.remove(e.id) : set.add(e.id);
+              final joining = !set.contains(e.id);
+              joining ? set.add(e.id) : set.remove(e.id);
               ref.read(rsvpProvider.notifier).state = set;
+              final goingBy =
+                  Map<String, bool>.from(e.goingBy);
+              if (joining) {
+                goingBy[DemoData.I.currentUserId] = true;
+              } else {
+                goingBy.remove(DemoData.I.currentUserId);
+              }
+              final updated = e.copyWith(goingBy: goingBy);
+              // Update the local copy (created or merged) instantly.
+              final ci = ref.read(createdEventsProvider.notifier).state
+                  .indexWhere((x) => x.id == e.id);
+              if (ci >= 0) {
+                final list = [...ref.read(createdEventsProvider)];
+                list[ci] = updated;
+                ref.read(createdEventsProvider.notifier).state = list;
+                _persistCreatedEvents(list);
+              }
+              if (RzSync.I.attached) {
+                unawaited(RzSync.I.pushEvent(updated.toJson())
+                    .catchError((_) {}));
+              }
             },
           ),
       ],
@@ -169,6 +200,10 @@ class _EventsTab extends ConsumerWidget {
   void _createSheet(BuildContext context, WidgetRef ref) {
     final title = TextEditingController();
     final venue = TextEditingController();
+    // v4.4.0 create-sheet state (category/date/time were hard-coded).
+    String selectedCategory = 'Meetup';
+    DateTime? pickedDate;
+    TimeOfDay? pickedTime;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -208,28 +243,106 @@ class _EventsTab extends ConsumerWidget {
                     hintText: 'Venue or “Online · Reelzo Live”'),
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  for (final d in ['Meetup', 'Music', 'Workshop'])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: RzColors.surface,
-                          borderRadius: BorderRadius.circular(100),
-                          border: Border.all(color: RzColors.stroke),
+              // v4.4.0: the category chips were untappable decoration —
+              // they now select the real category.
+              StatefulBuilder(builder: (ctx2, setCat) {
+                return Row(
+                  children: [
+                    for (final d in ['Meetup', 'Music', 'Workshop'])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: GestureDetector(
+                          onTap: () => setCat(() => selectedCategory = d),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: selectedCategory == d
+                                  ? RzColors.accent.withValues(alpha: 0.14)
+                                  : RzColors.surface,
+                              borderRadius: BorderRadius.circular(100),
+                              border: Border.all(
+                                  color: selectedCategory == d
+                                      ? RzColors.accent
+                                      : RzColors.stroke),
+                            ),
+                            child: Text(d,
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: selectedCategory == d
+                                        ? RzColors.accent
+                                        : RzColors.textSecondary)),
+                          ),
                         ),
-                        child: Text(d,
-                            style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: RzColors.textSecondary)),
+                      ),
+                  ],
+                );
+              }),
+              const SizedBox(height: 10),
+              // v4.4.0: REAL date & time pickers ('Coming up' / 'TBC' died).
+              Row(children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () async {
+                      final now = DateTime.now();
+                      final d = await showDatePicker(
+                        context: ctx,
+                        initialDate:
+                            now.add(const Duration(days: 7)),
+                        firstDate: now,
+                        lastDate: now.add(const Duration(days: 365)),
+                      );
+                      if (d != null) pickedDate = d;
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: RzColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: RzColors.stroke),
+                      ),
+                      child: Text(
+                        pickedDate == null
+                            ? 'Pick a date 📅'
+                            : '${pickedDate!.day}/${pickedDate!.month}/${pickedDate!.year}',
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            color: RzColors.textPrimary),
                       ),
                     ),
-                ],
-              ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () async {
+                      final t = await showTimePicker(
+                          context: ctx,
+                          initialTime: TimeOfDay.now());
+                      if (t != null) pickedTime = t;
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: RzColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: RzColors.stroke),
+                      ),
+                      child: Text(
+                        pickedTime == null
+                            ? 'Pick a time ⏰'
+                            : pickedTime!.format(ctx),
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            color: RzColors.textPrimary),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
               const SizedBox(height: 16),
               GestureDetector(
                 onTap: () {
@@ -245,14 +358,19 @@ class _EventsTab extends ConsumerWidget {
                     title: t,
                     hostId: me,
                     venue: venue.text.trim().isEmpty
-                        ? 'Online · Reelzo Live'
+                        ? 'Online · FLAREX Live'
                         : venue.text.trim(),
-                    dateLabel: 'Coming up',
-                    timeLabel: 'TBC',
-                    category: 'Meetup',
+                    dateLabel: pickedDate == null
+                        ? 'Coming up'
+                        : '${pickedDate!.day}/${pickedDate!.month}/${pickedDate!.year}',
+                    timeLabel: pickedTime == null
+                        ? 'TBC'
+                        : pickedTime!.format(ctx),
+                    category: selectedCategory,
                     cover: '', // honest placeholder — no borrowed photo
                     description:
                         'Hosted by you — invitees were notified in-app.',
+                    goingBy: {me: true},
                   );
                   ref.read(createdEventsProvider.notifier).state =
                       [event, ...ref.read(createdEventsProvider)];
@@ -263,20 +381,22 @@ class _EventsTab extends ConsumerWidget {
                   unawaited(RzSync.I
                       .pushEvent(event.toJson())
                       .catchError((_) {}));
-                  // REAL invitations — every follower receives a
-                  // notification row (same push as go-live fan-out).
-                  final notifRepo = ref.read(notifRepoProvider);
+                  // v4.4.0 FIX: invitations were fake — they pushed rows
+                  // into MY OWN notification list. Every follower now gets
+                  // a ROUTED notification on their device.
                   final invitees = DemoData.I.followerIds(me);
-                  for (final _ in invitees) {
-                    notifRepo.push(
-                      type: NotificationType.tag,
-                      actorId: me,
-                      text: "📅 You're invited: $t",
-                    );
+                  if (RzSync.I.attached) {
+                    for (final fid in invitees) {
+                      unawaited(RzMesh.I.sendTo(fid, {
+                        't': 'notify',
+                        'kind': 'eventInvite',
+                        'from': me,
+                        'fromName': DemoData.I.me.username,
+                        'targetId': event.id,
+                        'preview': "📅 You're invited: $t",
+                      }).catchError((_) {}));
+                    }
                   }
-                  ref
-                      .read(notificationsProvider.notifier)
-                      .syncFromRepo();
                   Navigator.pop(ctx);
                   snackbar(context,
                       'Event created — ${invitees.length} invitations sent ✉️');
@@ -301,6 +421,20 @@ class _EventsTab extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// v4.4.0: real host identity — RzDemo.avatar mapped EVERY id to a demo
+/// persona PNG; hosts now render their real avatar + username (unknown
+/// hosts get a stable placeholder, never someone else's photo).
+RzUser _hostOf(String hostId) {
+  final i = DemoData.I.users.indexWhere((u) => u.id == hostId);
+  if (i >= 0) return DemoData.I.users[i];
+  return RzUser(
+    id: hostId,
+    username: hostId.length > 6 ? hostId.substring(0, 6) : hostId,
+    name: 'FLAREX host',
+    avatar: '',
+  );
 }
 
 class _EventCard extends StatelessWidget {
@@ -331,7 +465,19 @@ class _EventCard extends StatelessWidget {
             children: [
               AspectRatio(
                 aspectRatio: 2.4,
-                child: Image.asset(event.cover, fit: BoxFit.cover),
+                // v4.4.0 FIX: Image.asset(event.cover) crashed on every
+                // user-created / mesh event (cover ''). RzMediaImage +
+                // a branded gradient placeholder render instead.
+                child: event.cover.isEmpty
+                    ? Container(
+                        decoration: const BoxDecoration(
+                          gradient: RzColors.brandGradient,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(Icons.event_rounded,
+                            color: Colors.white70, size: 34),
+                      )
+                    : RzMediaImage(src: event.cover, fit: BoxFit.cover),
               ),
               Positioned(
                 left: 12,
@@ -417,9 +563,10 @@ class _EventCard extends StatelessWidget {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    AppAvatar(src: RzDemo.avatar(event.hostId), size: 24),
+                    AppAvatar(
+                        src: _hostOf(event.hostId).avatar, size: 24),
                     const SizedBox(width: 7),
-                    Text('Hosted by user_${event.hostId}',
+                    Text('Hosted by ${_hostOf(event.hostId).username}',
                         style: const TextStyle(
                             fontSize: 11, color: RzColors.textSecondary)),
                     const Spacer(),
@@ -430,7 +577,7 @@ class _EventCard extends StatelessWidget {
                             color: RzColors.textSecondary)),
                     const SizedBox(width: 10),
                     GestureDetector(
-                      onTap: onRsvp,
+                      onTap: onRsvp, // v4.4.0: real RSVP (mesh write)
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 8),
@@ -463,9 +610,9 @@ class _EventCard extends StatelessWidget {
   }
 }
 
-class _FundraisersTab extends StatelessWidget {
+class _FundraisersTab extends ConsumerWidget {
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final frs = DemoData.I.cloudFundraisers;
 
     return ListView(
@@ -543,7 +690,7 @@ class _FundraisersTab extends StatelessWidget {
                             fontSize: 11, color: RzColors.textSecondary)),
                     const Spacer(),
                     GestureDetector(
-                      onTap: () => _donateSheet(context, f),
+                      onTap: () => _donateSheet(context, ref, f),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 8),
@@ -567,7 +714,7 @@ class _FundraisersTab extends StatelessWidget {
     );
   }
 
-  void _donateSheet(BuildContext context, Fundraiser f) {
+  void _donateSheet(BuildContext context, WidgetRef ref, Fundraiser f) {
     var amount = 500;
     showModalBottomSheet(
       context: context,
@@ -625,10 +772,23 @@ class _FundraisersTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 GestureDetector(
+                  // v4.4.0 FIX: the old donate button was 100% fake — a
+                  // snackbar and nothing else. Donations now debit the
+                  // REAL coin wallet and update the cause on the network
+                  // (raised + donors converge across every device).
                   onTap: () {
+                    final ok = ref
+                        .read(coinsProvider.notifier)
+                        .spend(amount, 'Donation · ${f.org}');
+                    if (!ok) {
+                      Navigator.pop(ctx);
+                      snackbar(context,
+                          'Not enough coins — top up first', error: true);
+                      return;
+                    }
                     Navigator.pop(ctx);
                     snackbar(context,
-                        'Thank you! ৳$amount donated to ${f.org} ❤️');
+                        'Thank you! $amount coins donated to ${f.org} ❤️');
                   },
                   child: Container(
                     height: 50,

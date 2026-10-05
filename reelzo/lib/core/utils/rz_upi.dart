@@ -13,9 +13,15 @@ import 'rz_toast.dart';
 /// FLAREX KING never sees or stores bank/card details; the UPI app handles
 /// everything (amount, PIN, confirmation).
 ///
+/// v4.4.0 CRITICAL FIX: the payee VPA (`pa=`) used to be set to the
+/// PAYER'S OWN UPI ID — any payment would have been sent to the payer
+/// themselves. Payments now go to the FLAREX KING merchant VPA
+/// (RzUpi.merchantVpa). Until the owner configures a real VPA there,
+/// every payment surface shows an honest "payments not configured"
+/// message instead of pretending to collect money.
+///
 /// Flow:
-///   1. pay()          → optional [Pay to] sheet asks for the payer's UPI
-///                       ID once (persisted in SharedPreferences) → the
+///   1. pay()          → verifies the merchant VPA is configured → the
 ///                       device's UPI chooser opens over FLAREX KING.
 ///   2. User pays (or cancels) in their UPI app and comes back.
 ///   3. confirmPaid()  → "Paid via UPI?" sheet; on confirm the CALLER runs
@@ -24,7 +30,10 @@ import 'rz_toast.dart';
 class RzUpi {
   RzUpi._();
 
-  static const _prefsKey = 'rz_upi_v1';
+  /// v4.4.0 — THE FLAREX KING payee. Configure this before enabling real
+  /// money flows; when left empty the app refuses payments honestly.
+  static const String merchantVpa = '';
+  static const String merchantName = 'FLAREX KING';
 
   /// The payer's saved UPI ID (VPA) — '' when none is saved yet.
   static Future<String?> upiId() async {
@@ -52,32 +61,34 @@ class RzUpi {
     return at > 0 && at < v.length - 1;
   }
 
-  /// Fires a REAL UPI payment intent for [amountInRupees].
+  /// Fires a REAL UPI payment intent for [amountInRupees] to the
+  /// FLAREX KING merchant VPA.
   ///
-  /// If no UPI ID is saved yet, a [Pay to] bottom sheet collects it once.
   /// Returns true only when the external UPI app was actually launched —
   /// the caller MUST then confirm through [confirmPaid] before crediting
-  /// anything. Returns false on cancel / no UPI app installed.
+  /// anything. Returns false on cancel / no UPI app / not configured.
   static Future<bool> pay({
     required double amountInRupees,
     required String note,
     required BuildContext context,
   }) async {
-    var vpa = await upiId();
-    if (vpa == null || !_isValidVpa(vpa)) {
-      if (!context.mounted) return false;
-      vpa = await _askUpiId(context);
-      if (vpa == null || !_isValidVpa(vpa)) return false; // cancelled
-      await saveUpiId(vpa);
+    // v4.4.0: refuse honestly until the merchant VPA is configured —
+    // sending money anywhere else (least of all back to the payer) is
+    // illegal and was never acceptable.
+    if (!_isValidVpa(merchantVpa)) {
+      rzToast(
+          'Payments are not configured yet — coming in a future update',
+          error: true);
+      return false;
     }
-    // upi://pay?pa=<vpa>&pn=FLAREX KING&am=99.00&cu=INR&tn=<note>
+    // upi://pay?pa=<merchantVpa>&pn=FLAREX KING&am=99.00&cu=INR&tn=<note>
     // Uri.queryParameters URL-encodes every value (including the note).
     final uri = Uri(
       scheme: 'upi',
       host: 'pay',
       queryParameters: {
-        'pa': vpa.trim(),
-        'pn': 'FLAREX KING',
+        'pa': merchantVpa,
+        'pn': merchantName,
         'am': amountInRupees.toStringAsFixed(2),
         'cu': 'INR',
         'tn': note,

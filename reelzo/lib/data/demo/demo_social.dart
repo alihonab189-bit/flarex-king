@@ -121,6 +121,9 @@ class RzEvent {
   final String dateLabel;
   final String timeLabel;
   final int going;
+  /// v4.4.0: the REAL RSVP roster (uid → true) — counts now converge
+  /// across the mesh instead of freezing at the host's creation value.
+  final Map<String, bool> goingBy;
   final bool online;
   final bool free;
   final int price;
@@ -142,7 +145,39 @@ class RzEvent {
     this.category = 'Meetup',
     this.cover = '',
     this.description = '',
+    this.goingBy = const {},
   });
+
+  bool isGoing(String uid) => goingBy.containsKey(uid);
+
+  RzEvent copyWith({
+    String? title,
+    String? venue,
+    String? dateLabel,
+    String? timeLabel,
+    int? going,
+    Map<String, bool>? goingBy,
+    String? category,
+    String? cover,
+    String? description,
+  }) {
+    return RzEvent(
+      id: id,
+      title: title ?? this.title,
+      hostId: hostId,
+      venue: venue ?? this.venue,
+      dateLabel: dateLabel ?? this.dateLabel,
+      timeLabel: timeLabel ?? this.timeLabel,
+      going: going ?? this.going,
+      goingBy: goingBy ?? this.goingBy,
+      online: online,
+      free: free,
+      price: price,
+      category: category ?? this.category,
+      cover: cover ?? this.cover,
+      description: description ?? this.description,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -151,7 +186,8 @@ class RzEvent {
         'venue': venue,
         'dateLabel': dateLabel,
         'timeLabel': timeLabel,
-        'going': going,
+        'going': goingBy.isNotEmpty ? goingBy.length : going,
+        'goingBy': goingBy,
         'online': online,
         'free': free,
         'price': price,
@@ -168,6 +204,8 @@ class RzEvent {
         dateLabel: j['dateLabel'] as String? ?? '',
         timeLabel: j['timeLabel'] as String? ?? '',
         going: j['going'] as int? ?? 0,
+        goingBy: ((j['goingBy'] as Map?)?.cast<String, dynamic>() ?? {})
+            .map((k, v) => MapEntry(k, true)),
         online: (j['online'] as bool?) ?? false,
         free: (j['free'] as bool?) ?? true,
         price: j['price'] as int? ?? 0,

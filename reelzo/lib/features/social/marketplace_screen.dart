@@ -117,8 +117,10 @@ class MarketplaceScreen extends ConsumerWidget {
     final all = [
       ...DemoData.I.userMarketItems,
       // REAL network listings — every FLAREX user's published items,
-      // synced live from the cloud. The bundled demo catalog is gone.
-      ...DemoData.I.cloudMarketItems,
+      // synced live from the mesh. v4.4.0 FIX: the same listing appeared
+      // TWICE for the seller (local copy + mesh-merged copy) — deduped.
+      ...DemoData.I.cloudMarketItems.where(
+          (m) => !DemoData.I.userMarketItems.any((x) => x.id == m.id)),
     ];
     final items = filter == kMarketFavoritesFilter
         ? all.where((m) => favs.contains(m.id)).toList()
@@ -858,6 +860,11 @@ class _ItemDetail extends ConsumerWidget {
                   description: desc.text.trim(),
                 );
                 ref.read(marketVersionProvider.notifier).state++;
+                // v4.4.0: the edit TRAVELS — the old edit rewrote the
+                // local list and every other device kept the stale copy.
+                unawaited(RzSync.I.pushMarketItem(
+                        DemoData.I.userMarketItems[i].toJson())
+                    .catchError((_) {}));
               }
               Navigator.pop(ctx);
               Navigator.pop(context); // close the detail sheet too
@@ -899,6 +906,10 @@ class _ItemDetail extends ConsumerWidget {
             onPressed: () {
               DemoData.I.userMarketItems
                   .removeWhere((m) => m.id == item.id);
+              // v4.4.0: the deletion broadcasts obj-del — the listing
+              // used to resurrect on peers (and here) via gossip merges.
+              unawaited(RzSync.I.deleteMarketItem(item.id)
+                  .catchError((_) {}));
               ref.read(marketVersionProvider.notifier).state++;
               Navigator.pop(ctx);
               Navigator.pop(context); // close the detail sheet
@@ -1306,11 +1317,43 @@ class _SellFormState extends ConsumerState<_SellForm> {
                     description: _desc.text.trim(),
                   ),
                 );
-                // REAL network publish — the listing goes to the cloud so
-                // every FLAREX user sees it in their Marketplace.
+                // v4.4.0 REAL network publish — photos are vault-published
+                // FIRST (the old code pushed device-local picker paths that
+                // every other phone rendered as broken images), then the
+                // listing goes to the mesh so every FLAREX user sees it.
                 final listing = DemoData.I.userMarketItems.first;
-                unawaited(RzSync.I.pushMarketItem(listing.toJson())
-                    .catchError((_) {}));
+                unawaited(() async {
+                  final vaulted = <String>[];
+                  for (final img in listing.images) {
+                    if (img.startsWith('/') && !img.startsWith('vault://')) {
+                      final ref = await RzSync.I.uploadImageFile(img);
+                      vaulted.add(ref ?? img);
+                    } else {
+                      vaulted.add(img);
+                    }
+                  }
+                  final i = DemoData.I.userMarketItems
+                      .indexWhere((x) => x.id == listing.id);
+                  if (i >= 0) {
+                    DemoData.I.userMarketItems[i] = MarketItem(
+                      id: listing.id,
+                      title: listing.title,
+                      price: listing.price,
+                      condition: listing.condition,
+                      category: listing.category,
+                      sellerId: listing.sellerId,
+                      images: vaulted,
+                      location: listing.location,
+                      negotiable: listing.negotiable,
+                      description: listing.description,
+                    );
+                    ref.read(marketVersionProvider.notifier).state++;
+                  }
+                  await RzSync.I
+                      .pushMarketItem(
+                          DemoData.I.userMarketItems.first.toJson())
+                      .catchError((_) {});
+                }());
                 ref.read(marketVersionProvider.notifier).state++;
                 Navigator.pop(context);
                 snackbar(context, 'Listing published to Marketplace 🛍️');
