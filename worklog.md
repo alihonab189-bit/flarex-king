@@ -885,3 +885,25 @@ Work Log:
 
 Stage Summary:
 - v4.3.0+29 live; git HEAD 94bd43c.
+---
+Task ID: 34
+Agent: main (Super Z)
+Task: Final-warning response — implement the confirmed 19-point design (signatures, firewall, report→ban, battery/thermal guard, chain time, foreground service, permissions, 2% commission, Box) + clear all compile errors.
+
+Work Log:
+- Committed orphaned v4.4.0+30 step-7 work from crashed session (commit 3d32524) after verifying coherence.
+- Audited 19-point design vs code: found missing chain signatures, firewall, report→ban, thermal guard, foreground service, battery permission, 2% commission, Box concept.
+- Built chain signatures: canonicalJson + envelopeSig in rz_crypto (SHA-256 over content, ttl/via excluded); mesh stamps sendTo/outbox/broadcast; receivers verify + content-dedupe (2048 sig ring) → loops die.
+- Built RzGuard (Smart AI Firewall): strikes/quarantine/flood caps, persisted guard/* NodeDB trees, guard-ban gossip adopted chain-wide; mesh intake drops banned/quarantined pre-parse.
+- Report→Verify→Instant Ban: pushReport feeds RzGuard + guard-report broadcast; 2 distinct reporters (chain-wide) or 1 severe → instant ban everywhere.
+- Agent PROTECT: /sys battery+thermal; <20% or ≥43°C → relayPaused (own traffic flows, others delayed); hysteresis resume 25%/40°C. Agent TIME: chain median clock adopted >30s deviation.
+- Native: DirectService.kt (foreground, "FLAREX DIRECT is running — tap to open", START_STICKY), MainActivity flarex/native channel (startDirect/stopDirect/batteryIgnore), manifest permissions (FOREGROUND_SERVICE_DATA_SYNC, NEARBY_WIFI_DEVICES, fine location, WAKE_LOCK, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS), RzNative.ensureChainRuntime (3 login permissions once per install + service).
+- Marketplace 2% commission: buyer order sheet (transparent breakdown), paymentHistory + coinLedger entries, marketOrder notification type, mesh-routed seller notification.
+- NET HUB: GUARD & DEVICE card (battery/temp/chain time/relay state, bans/quarantine/loop-drops, firewall log); FLAREX BOX peer badge.
+- FIXED 29 latent compile errors across 11 files (stale analyze cache had hidden them) — verified 0 errors twice.
+- Rebrand: Reelzo → FLAREX in user-facing strings (events, marketplace).
+
+Stage Summary:
+- Commits 3d32524 (step 7) + d5058ef (step 8). 0 analyze errors. Version 4.4.0+30.
+- All 19 design points now live in code: signatures ✓ firewall ✓ report/ban ✓ battery/thermal ✓ chain time ✓ foreground service ✓ 3 permissions ✓ 2% commission ✓ Box ✓ decentralized bans ✓ encryption/linkkeys (pre-existing) ✓ chunked reels (pre-existing) ✓ local league (step 4) ✓.
+- NEXT: build + sign FLAREX-KING-v4.4.0.apk, deliver to download/ + public/.
