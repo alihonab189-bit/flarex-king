@@ -100,7 +100,7 @@ class ReelAdCatalog {
     return Reel(
       id:
           'ad_${s.brand.toLowerCase().replaceAll(' ', '')}_${k % _creatives.length}',
-      userId: 'u01',
+      userId: 'flx_ads',
       cover: '', // creative is drawn — no image asset needed
       caption: _captions[k % _creatives.length],
       hashtags: const ['ad'],

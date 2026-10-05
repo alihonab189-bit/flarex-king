@@ -271,6 +271,7 @@ class DemoData {
     try {
       final raw = await rootBundle.loadString('assets/data/demo_dataset.json');
       final j = jsonDecode(raw) as Map<String, dynamic>;
+      _namespaceSeedIds(j);
       if (!keepExisting) {
         users = (j['users'] as List)
             .map((u) => RzUser.fromJson(u as Map<String, dynamic>))
@@ -369,10 +370,88 @@ class DemoData {
         }
       }
       seedFollowGraph();
+      // The sponsored-reel publisher (reel_ad_catalog) is part of the seed
+      // world so promoted reels always render a real author card.
+      if (!users.any((u) => u.id == 'flx_ads')) {
+        users.add(const RzUser(
+          id: 'flx_ads',
+          username: 'flarex_ads',
+          name: 'FLAREX KING Ads',
+          verified: true,
+          followers: 1000000,
+        ));
+        followGraph.putIfAbsent('flx_ads', () => <String>{});
+      }
       RzStore.I.markDirty();
     } catch (_) {
       // Bundle unreadable (should never happen) — stay with what we have;
       // the mesh fills real content as peers connect.
+    }
+  }
+
+  /// Seed ids are namespaced ('u01' → 'flx_u01') so they can NEVER be
+  /// mistaken for legacy v2/v3 demo residue: RzSync's user merge purges
+  /// ids matching u0* (length ≤ 3) on every mesh cycle, which would
+  /// otherwise vanish 9 of the 12 community members mid-session.
+  static String _seedKey(String id) =>
+      RegExp(r'^u\d{1,2}$').hasMatch(id) ? 'flx_$id' : id;
+
+  static void _namespaceSeedIds(Map<String, dynamic> j) {
+    String sk(String? id) => id == null ? '' : _seedKey(id);
+    for (final u in (j['users'] as List)) {
+      final m = u as Map<String, dynamic>;
+      m['id'] = sk(m['id'] as String?);
+    }
+    for (final p in (j['posts'] as List)) {
+      (p as Map<String, dynamic>)['userId'] = sk(p['userId'] as String?);
+    }
+    for (final r in (j['reels'] as List)) {
+      (r as Map<String, dynamic>)['userId'] = sk(r['userId'] as String?);
+    }
+    for (final s in (j['stories'] as List)) {
+      final m = s as Map<String, dynamic>;
+      m['userId'] = sk(m['userId'] as String?);
+    }
+    for (final h in (j['highlights'] as List? ?? const [])) {
+      (h as Map<String, dynamic>)['userId'] = sk(h['userId'] as String?);
+    }
+    for (final c in (j['conversations'] as List? ?? const [])) {
+      final m = c as Map<String, dynamic>;
+      if (m['participantIds'] is List) {
+        m['participantIds'] =
+            (m['participantIds'] as List).map((e) => sk('$e')).toList();
+      }
+      if (m['messages'] is List) {
+        for (final msg in (m['messages'] as List)) {
+          final mm = msg as Map<String, dynamic>;
+          if (mm['senderId'] is String) {
+            mm['senderId'] = sk(mm['senderId'] as String);
+          }
+        }
+      }
+    }
+    for (final l in (j['lives'] as List? ?? const [])) {
+      final m = l as Map<String, dynamic>;
+      m['hostId'] = sk(m['hostId'] as String?);
+      if (m['guestIds'] is List) {
+        m['guestIds'] =
+            (m['guestIds'] as List).map((e) => sk('$e')).toList();
+      }
+      if (m['comments'] is List) {
+        for (final c in (m['comments'] as List)) {
+          final cm = c as Map<String, dynamic>;
+          if (cm['userId'] is String) {
+            cm['userId'] = sk(cm['userId'] as String);
+          }
+        }
+      }
+    }
+    for (final n in (j['notifications'] as List? ?? const [])) {
+      final m = n as Map<String, dynamic>;
+      if (m['actorId'] is String) m['actorId'] = sk(m['actorId'] as String);
+      if (m['targetId'] is String) {
+        m['targetId'] = sk(m['targetId'] as String);
+      }
     }
   }
 
