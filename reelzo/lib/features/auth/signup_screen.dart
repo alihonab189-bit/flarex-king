@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,15 +7,18 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../core/utils/rz_avatar_setup.dart';
 import '../../data/services/rz_id.dart';
 import '../../data/services/rz_vault.dart';
 import '../../providers/auth_providers.dart';
+import '../../widgets/app_avatar.dart';
 import '../../widgets/common.dart';
 import '../../widgets/gradient_button.dart';
 import '../settings/terms_screen.dart';
 import 'splash_screen.dart';
 
-/// Signup — name, username, email/password (photo & bio added in profile).
+/// Signup — name, username, email/password + PROFILE PICTURE setup
+/// (defect #14: the photo is chosen right here on the auth flow).
 class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
 
@@ -26,6 +31,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _username = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  File? _avatar; // picked on this screen, applied after the account exists
   bool _busy = false;
   bool _agree = false;
   String? _error;
@@ -157,6 +163,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         );
       }
       if (mounted) {
+        // Defect #14: the photo picked on THIS screen becomes the account's
+        // first avatar — vault upload + user node + profile push.
+        if (_avatar != null) {
+          await RzAvatarSetup.applyToCurrentUser(_avatar!);
+          if (mounted) ref.read(usersVersionProvider.notifier).state++;
+        }
+      }
+      if (mounted) {
         context.go('/home');
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content:
@@ -193,7 +207,42 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         color: RzColors.textPrimary,
                         letterSpacing: -0.9),
                   ),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 20),
+                  // PROFILE PICTURE — picked right here on the signup flow.
+                  Center(
+                    child: GestureDetector(
+                      onTap: _busy
+                          ? null
+                          : () async {
+                              final f = await RzAvatarSetup.pick(context);
+                              if (f != null) setState(() => _avatar = f);
+                            },
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          AppAvatar(
+                              src: _avatar?.path ?? '', size: 84),
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: const BoxDecoration(
+                                color: RzColors.accent,
+                                shape: BoxShape.circle),
+                            child: const Icon(Icons.add_a_photo_outlined,
+                                size: 16, color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Center(
+                    child: Text('Add profile photo (optional)',
+                        style: TextStyle(
+                            fontFamily: ReelzoTheme.fontFamily,
+                            fontSize: 11.5,
+                            color: RzColors.textSecondary)),
+                  ),
+                  const SizedBox(height: 20),
                   AppTextField(
                     controller: _name,
                     hint: 'Full name',

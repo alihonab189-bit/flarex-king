@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../core/utils/rz_avatar_setup.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/services/rz_vault.dart';
 import '../../providers/auth_providers.dart';
@@ -121,6 +122,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (st.value == null) {
         setState(() => _error = 'Could not sign in — try again');
         return;
+      }
+      if (mounted) {
+        // Defect #14: profile picture setup ON the login flow — a first-
+        // time account (no photo yet) gets a skippable setup sheet here.
+        await RzAvatarSetup.promptIfMissing(context);
       }
       if (mounted) context.go('/home');
     } catch (e) {
