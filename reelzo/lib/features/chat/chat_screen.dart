@@ -547,6 +547,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 contentPadding:
                                     const EdgeInsets.symmetric(vertical: 12),
                               ),
+                              // v4.4.0: the composer now SENDS typing
+                              // signals (real routed envelopes) — the
+                              // 'typing…' bubble works both ways.
+                              onChanged: (_) {
+                                if (!blocked) {
+                                  ref
+                                      .read(chatRepoProvider)
+                                      .setTyping(widget.id, true);
+                                }
+                              },
                               onSubmitted: (_) => _send(),
                             ),
                           ),

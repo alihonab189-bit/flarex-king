@@ -33,6 +33,7 @@ class CallScreen extends ConsumerStatefulWidget {
 
 class _CallScreenState extends ConsumerState<CallScreen> {
   bool _ending = false;
+  StreamSubscription<RzCallEvent>? _evSub;
 
   @override
   void initState() {
@@ -41,6 +42,62 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       if (!mounted) return;
       _placeCall();
     });
+    // v4.4.0 FIX: the call engine ALWAYS emitted outcome events but no
+    // screen ever listened — decline/busy/no-answer left this screen on
+    // "Ringing…" forever and a peer hang-up forced a manual End tap.
+    _evSub = RzCallService.I.events.listen(_onCallEvent);
+  }
+
+  Future<void> _onCallEvent(RzCallEvent e) async {
+    if (!mounted || _ending) return;
+    final s = RzCallService.I.state.value;
+    switch (e.type) {
+      case RzCallEventType.declined:
+        await _logCall(secs: 0, outgoing: true, declined: true);
+        rzToast('Call declined');
+        if (mounted) context.pop();
+      case RzCallEventType.busy:
+        await _logCall(secs: 0, outgoing: true, declined: true);
+        rzToast('Line busy', error: true);
+        if (mounted) context.pop();
+      case RzCallEventType.noAnswer:
+        await _logCall(secs: 0, outgoing: true, declined: true);
+        rzToast('No answer');
+        if (mounted) context.pop();
+      case RzCallEventType.peerEnded:
+        await _logCall(secs: s.secs, outgoing: widget.peerId == s.peerId,
+            declined: false);
+        rzToast('Call ended');
+        if (mounted) context.pop();
+      case RzCallEventType.cancelled:
+      case RzCallEventType.missedIncoming:
+        break;
+    }
+  }
+
+  /// Persist the call to the thread + history from ANY ending path.
+  Future<void> _logCall(
+      {required int secs, required bool outgoing, required bool declined}) async {
+    final s = RzCallService.I.state.value;
+    if (s.peerId.isEmpty) return;
+    try {
+      final repo = ref.read(chatRepoProvider);
+      final convId = repo.ensureDirectConversation(s.peerId);
+      if (convId.isNotEmpty) {
+        if (!declined && secs > 0) {
+          await repo.sendCallLog(
+              convId: convId, video: s.video, secs: secs);
+        }
+        await RzCallLog.add(RzCallLogEntry(
+          convId: convId,
+          peerUserId: s.peerId,
+          isVideo: s.video,
+          outgoing: outgoing,
+          startedAtMs: s.startedAtMs,
+          secs: secs,
+        ));
+      }
+    } catch (_) {}
   }
 
   Future<void> _placeCall() async {
@@ -71,6 +128,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   Future<void> _endCall() async {
     if (_ending) return;
     _ending = true;
+    await _evSub?.cancel();
     final s = RzCallService.I.state.value;
     final wasActive = RzCallService.I.phase == RzCallPhase.active;
     final secs = s.secs;
@@ -79,25 +137,16 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     } else {
       await RzCallService.I.cancelOutgoing();
     }
-    try {
-      if (s.peerId.isNotEmpty) {
-        final repo = ref.read(chatRepoProvider);
-        final convId = repo.ensureDirectConversation(s.peerId);
-        if (convId.isNotEmpty) {
-          await repo.sendCallLog(
-              convId: convId, video: s.video, secs: secs);
-          await RzCallLog.add(RzCallLogEntry(
-            convId: convId,
-            peerUserId: s.peerId,
-            isVideo: s.video,
-            outgoing: true,
-            startedAtMs: s.startedAtMs,
-            secs: secs,
-          ));
-        }
-      }
-    } catch (_) {}
+    // v4.4.0: logging works for BOTH sides with the real direction (the
+    // old code hardcoded outgoing: true, so the callee's history lied).
+    await _logCall(secs: secs, outgoing: true, declined: false);
     if (mounted) context.pop();
+  }
+
+  @override
+  void dispose() {
+    _evSub?.cancel();
+    super.dispose();
   }
 
   @override

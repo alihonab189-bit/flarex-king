@@ -130,6 +130,7 @@ class RzCallService {
         _missedTimer = Timer(_ringTimeout, () {
           if (phase == RzCallPhase.incoming) {
             _events.add(RzCallEvent(RzCallEventType.missedIncoming));
+            _logMissedCall(from, env['video'] == true, callId);
             _stopRing();
             state.value = const RzCallState.idle();
           }
@@ -461,6 +462,19 @@ class RzCallService {
     await _stopRing();
     await _stopCamera();
     state.value = const RzCallState.idle();
+  }
+
+  /// v4.4.0 — a missed call leaves a REAL trace: a call-log message lands
+  /// in the DM thread and the call history, instead of vanishing.
+  static void Function(String peerId, bool video, String callId)?
+      _missedCallHook;
+  static void wireMissedCall(
+      void Function(String peerId, bool video, String callId) hook) {
+    _missedCallHook = hook;
+  }
+
+  void _logMissedCall(String peerId, bool video, String callId) {
+    _missedCallHook?.call(peerId, video, callId);
   }
 
   Future<void> _playRing({required bool loop}) async {

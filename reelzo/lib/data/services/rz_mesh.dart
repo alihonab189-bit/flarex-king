@@ -590,6 +590,13 @@ class RzMesh {
         final id = '${j['id'] ?? ''}';
         _outboxRemove(id);
         RzRouter.I.delivered++;
+        // v4.4.0 REAL RECEIPTS — chat messages flip to 'delivered' when
+        // the peer's device actually confirms, not on a fake timer.
+        final mid = j['mid'];
+        final chatId = j['chatId'];
+        if (mid != null && chatId != null) {
+          _onChatAckHook?.call('$chatId', '$mid');
+        }
         break;
 
       case 'route-adv':
@@ -1216,7 +1223,15 @@ class RzMesh {
 
     if (to == _myId || to.isEmpty) {
       // Deliver to the app.
-      link.send({'t': 'ack', 'id': id, 'from': _myId});
+      // v4.4.0: the ack echoes mid/chatId so the sender's ticks move from
+      // REAL confirmations (the old 300ms fake timer is deleted).
+      link.send({
+        't': 'ack',
+        'id': id,
+        'from': _myId,
+        if (j['mid'] != null) 'mid': j['mid'],
+        if (j['chatId'] != null) 'chatId': j['chatId'],
+      });
       _events.add(MeshEvent(MeshEventType.envelopeArrived, {
         'type': j['t'],
         'from': from,
@@ -1245,6 +1260,13 @@ class RzMesh {
 
   static void wireDelivery(Future<void> Function(Map<String, dynamic>) hook) {
     _deliverHook = hook;
+  }
+
+  /// v4.4.0 — set by RzSync: marks a chat message 'delivered' when the
+  /// receiving device acks it.
+  static void Function(String chatId, String mid)? _onChatAckHook;
+  static void wireChatAck(void Function(String chatId, String mid) hook) {
+    _onChatAckHook = hook;
   }
 
   // ── LINK PROBES ────────────────────────────────────────────────────────

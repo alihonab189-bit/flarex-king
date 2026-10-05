@@ -110,6 +110,24 @@ class RzSync {
     );
 
     RzStatus.I.startPresence(uid);
+    // v4.4.0 — real delivery receipts: mesh acks flip message ticks.
+    RzMesh.wireChatAck(_onChatAck);
+    // v4.4.0 — missed calls leave a real trace in the thread + history.
+    RzCallService.wireMissedCall((peerId, video, callId) async {
+      final ids = [_uid ?? '', peerId]..sort();
+      final chatId = 'dm_${ids.first}_${ids[1]}';
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await RzNodeDB.I.patch({
+        '${RzDbPaths.nChats}/$chatId/msgs/m_missed_$callId': {
+          'from': peerId,
+          'kind': 'call',
+          'text': video ? 'Missed video call' : 'Missed voice call',
+          'missed': true,
+          'ts': now,
+        },
+        '${RzDbPaths.nUserChats}/$_uid/$chatId': {'lastTs': now},
+      });
+    });
     // v4.3.0 — bind the REAL call engine to my FLAREX number.
     RzCallService.I.bind(uid);
     // v4.2.0 — wake the Smart AI Agent. Every device now runs its own
@@ -418,19 +436,31 @@ class RzSync {
     for (final chatId in v.keys) {
       await _pullChat('$chatId');
     }
-    d.conversations.removeWhere(
-        (c) => c.id.startsWith('ch_') && !v.keys.contains(c.id));
+    // v4.4.0 FIX: deleted chats resurrected because only 'ch_'-prefixed
+    // ids were pruned while real ids are dm_/grp_ — a "deleted" chat came
+    // back on the next DB snapshot. Any network chat missing from my
+    // index is gone for good.
+    d.conversations.removeWhere((c) =>
+        (c.id.startsWith('dm_') ||
+            c.id.startsWith('grp_') ||
+            c.id.startsWith('ch_')) &&
+        !v.keys.contains(c.id));
   }
 
   Future<void> _pullChat(String chatId) async {
     final meta = await _safeGet('${RzDbPaths.nChats}/$chatId/meta') as Map?;
     if (meta == null) return;
     final msgs = await _safeGet('${RzDbPaths.nChats}/$chatId/msgs') as Map?;
+    final reads = await _safeGet('${RzDbPaths.nChats}/$chatId/reads') as Map?;
     final members = <String>[
       ...((meta['members'] as Map?)?.keys.map((e) => '$e') ?? const [])
     ];
     if (!members.contains(_uid)) return;
     final now = DateTime.now().millisecondsSinceEpoch;
+    // v4.4.0 REAL RECEIPTS: my read timestamp decides which incoming
+    // messages render 'read' — the old code hardcoded EVERY message as
+    // 'read', which broke unread counts AND made sender ticks meaningless.
+    final myReadTs = (reads?[_uid] as num?)?.toInt() ?? 0;
     final list = <Message>[];
     final sorted = msgs == null
         ? <MapEntry<String, dynamic>>[]
@@ -439,22 +469,66 @@ class RzSync {
               .compareTo((b.value['ts'] as num?) ?? 0));
     for (final e in sorted) {
       final j = Map<String, dynamic>.from(e.value as Map);
+      final ts = (j['ts'] as num?)?.toInt() ?? now;
+      final from = '${j['from']}';
+      MessageStatus status;
+      if (from == _uid) {
+        // MY message: read when any other member has a newer read stamp.
+        var someoneRead = false;
+        reads?.forEach((uid, rts) {
+          final rt = rts is num ? rts.toInt() : 0;
+          if ('$uid' != _uid && rt >= ts) {
+            someoneRead = true;
+          }
+        });
+        status = someoneRead
+            ? MessageStatus.read
+            : MessageStatus.delivered;
+      } else {
+        status = myReadTs >= ts ? MessageStatus.read : MessageStatus.delivered;
+      }
       list.add(Message(
         id: '${e.key}',
-        senderId: '${j['from']}',
+        senderId: from,
         type: _msgType('${j['kind'] ?? 'text'}'),
         text: j['text'] as String? ?? '',
         media: j['media'] as String?,
         voiceSecs: (j['voiceSecs'] as num?)?.toInt() ?? 0,
-        minutesAgo:
-            ((now - ((j['ts'] as num?)?.toInt() ?? now)) / 60000).round(),
-        status: MessageStatus.read,
+        minutesAgo: ((now - ts) / 60000).round(),
+        status: status,
         reactions: (j['reactions'] as List?)?.cast<String>() ?? const [],
         replyToId: j['replyToId'] as String?,
         editedText: j['editedText'] as String?,
+        pinned: (j['pinned'] as bool?) ?? false,
       ));
+      // v4.4.0: fetch media chunks on arrival for EVERY kind — the old
+      // code only prefetched shares, so images/videos/voice showed a
+      // broken tile until the slow gossip cycle (or forever).
+      final media = j['media'] as String?;
+      if (media != null && media.startsWith('vault://')) {
+        final man = RzNodeDB.I
+            .peek('${RzDbPaths.nVaultManifests}/${media.substring(8)}');
+        if (man is Map) unawaited(RzMesh.I.fetchMissingChunks(man));
+      }
     }
     final d = DemoData.I;
+    // v4.4.0 MESSAGE REQUESTS: a brand-new DM from someone I don't follow
+    // lands in Requests (the old code always forced isRequest:false, so
+    // the requests inbox could never receive anything).
+    final peer = members.where((m) => m != _uid).toList();
+    final isBrandNewDm =
+        chatId.startsWith('dm_') && sorted.isEmpty;
+    final peerFollowsMe = peer.isNotEmpty &&
+        (RzNodeDB.I.peek('${RzDbPaths.nFollows}/$_uid/followers/${peer.first}')
+            != null);
+    final iFollowPeer = peer.isNotEmpty &&
+        (RzNodeDB.I
+                .peek('${RzDbPaths.nFollows}/$_uid/following/${peer.first}') !=
+            null);
+    final requestFlag = isBrandNewDm && !peerFollowsMe && !iFollowPeer;
+    final existing = d.conversations
+        .where((c) => c.id == chatId)
+        .firstOrNull;
     final conv = Conversation(
       id: chatId,
       participantIds: members,
@@ -466,7 +540,7 @@ class RzSync {
           [meta['owner'] as String? ?? members.first],
       theme: meta['theme'] as String? ?? 'aurora',
       messages: list,
-      isRequest: false,
+      isRequest: requestFlag || (existing?.isRequest ?? false),
       pinned: (meta['pinnedBy'] as Map?)?.containsKey(_uid) ?? false,
       muted: (meta['mutedBy'] as Map?)?.containsKey(_uid) ?? false,
       archived: (meta['archivedBy'] as Map?)?.containsKey(_uid) ?? false,
@@ -1176,6 +1250,9 @@ class RzSync {
         'media': m.media,
         'voiceSecs': m.voiceSecs,
         'replyToId': m.replyToId,
+        // v4.4.0: the disappearing window travels with the message —
+        // receivers used to keep "expired" messages forever.
+        'disappear': m.disappear.name,
         'ts': now,
       },
       '${RzDbPaths.nChats}/$chatId/meta/lastMsg': m.text.isNotEmpty
@@ -1197,11 +1274,68 @@ class RzSync {
         'media': m.media,
         'voiceSecs': m.voiceSecs,
         'replyToId': m.replyToId,
+        'disappear': m.disappear.name,
         'ts': now,
         'members': members,
         'fromName': DemoData.I.userById(_uid ?? '').name,
       }).then((sent) {
         if (!sent) RzRouter.I.bumpOutbox(member, 1);
+      }));
+    }
+  }
+
+  // ── v4.4.0 chat control/typing/meta senders ──────────────────────────
+  /// Routed chat control action (unsend/edit/react/read/pin/membership).
+  Future<void> sendChatControl({
+    required String chatId,
+    required String act,
+    String? mid,
+    String? text,
+    String? emoji,
+    String? target,
+  }) async {
+    final meta = RzNodeDB.I.peek('${RzDbPaths.nChats}/$chatId/meta') as Map?;
+    final members =
+        (meta?['members'] as Map?)?.keys.map((e) => '$e').toSet() ?? <String>{};
+    for (final member in members) {
+      if (member == _uid || member.isEmpty) continue;
+      unawaited(RzMesh.I.sendTo(member, {
+        't': 'chat-ctl',
+        'chatId': chatId,
+        'act': act,
+        if (mid != null) 'mid': mid,
+        if (text != null) 'text': text,
+        if (emoji != null) 'emoji': emoji,
+        if (target != null) 'target': target,
+      }));
+    }
+  }
+
+  /// Routed typing indicator to a chat's members (throttled upstream).
+  Future<void> sendTyping(
+      {required String chatId,
+      required bool typing,
+      List<String> members = const []}) async {
+    for (final member in members) {
+      if (member == _uid || member.isEmpty) continue;
+      unawaited(RzMesh.I.sendTo(
+          member, {'t': 'typing', 'chatId': chatId, 'on': typing}));
+    }
+  }
+
+  /// Group identity broadcast to every member.
+  Future<void> broadcastChatMeta({
+    required String chatId,
+    required List<String> members,
+    required Map<String, dynamic> meta,
+  }) async {
+    for (final member in members) {
+      if (member == _uid || member.isEmpty) continue;
+      unawaited(RzMesh.I.sendTo(member, {
+        't': 'chat-meta',
+        'chatId': chatId,
+        'members': members,
+        'meta': meta,
       }));
     }
   }
@@ -1214,6 +1348,30 @@ class RzSync {
         MessageType.call => '📞 Call',
         _ => 'Message',
       };
+
+  // ── v4.4.0 typing + delivery-receipt plumbing ────────────────────────
+  /// Fires on any typing state change (chat screens listen).
+  Stream<String> get typingChanged => RzTypingRegistry.I.typingChanged;
+
+  /// User ids currently typing in [chatId].
+  List<String> typingNamesFor(String chatId) =>
+      RzTypingRegistry.I.typingIn(chatId);
+
+  /// The receiving device confirmed a chat message — flip the sender's
+  /// tick to 'delivered' locally (in-memory + DB so it survives restarts).
+  void _onChatAck(String chatId, String mid) {
+    final d = DemoData.I;
+    final i = d.conversations.indexWhere((c) => c.id == chatId);
+    if (i < 0) return;
+    final c = d.conversations[i];
+    final idx = c.messages.indexWhere((m) => m.id == mid);
+    if (idx < 0 || c.messages[idx].status == MessageStatus.read) return;
+    final msgs = [...c.messages];
+    msgs[idx] = msgs[idx].copyWith(status: MessageStatus.delivered);
+    d.conversations[i] = c.copyWith(messages: msgs);
+    unawaited(RzNodeDB.I
+        .put('${RzDbPaths.nChats}/$chatId/msgs/$mid/ack', true));
+  }
 
   Future<void> pushChatMeta(String chatId, Map<String, dynamic> meta) =>
       RzNodeDB.I.patch(
@@ -1603,6 +1761,7 @@ class RzSync {
         'media': env['media'],
         'voiceSecs': (env['voiceSecs'] as num?)?.toInt() ?? 0,
         'replyToId': env['replyToId'],
+        'disappear': env['disappear'],
         'ts': (env['ts'] as num?)?.toInt() ?? now,
       },
       '${RzDbPaths.nChats}/$chatId/meta/members': {
@@ -1615,6 +1774,18 @@ class RzSync {
     });
     if ((env['kind'] ?? 'text') == 'share' && env['media'] != null) {
       await _fetchSharedMediaChunks('${env['media']}');
+    }
+    // v4.4.0 FIX: incoming messages never produced a notification — the
+    // message type existed but nothing generated it. Every delivered DM
+    // now raises one (the chat list + notification centre light up).
+    if (env['kind'] != 'call') {
+      await _deliverNotification({
+        'kind': 'message',
+        'from': from,
+        'fromName': env['fromName'],
+        'targetId': chatId,
+        'preview': lastPreview,
+      }, from);
     }
   }
 
@@ -2112,6 +2283,10 @@ class RzTypingRegistry {
   final Map<String, Map<String, DateTime>> _typing = {};
   final Map<String, StreamController<String>> _controllers = {};
   final Map<String, Timer> _sweeps = {};
+  final StreamController<String> _anyChange = StreamController.broadcast();
+
+  /// Fires on every typing state change anywhere (cheap: one string).
+  Stream<String> get typingChanged => _anyChange.stream;
 
   /// A peer is typing in [chatId].
   void note(String chatId, String uid) {
@@ -2144,5 +2319,6 @@ class RzTypingRegistry {
   void _emit(String chatId) {
     final c = _controllers[chatId];
     if (c != null && !c.isClosed) c.add('');
+    if (!_anyChange.isClosed) _anyChange.add(chatId);
   }
 }

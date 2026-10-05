@@ -6,6 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/demo/demo_data.dart';
 import '../data/demo/demo_social.dart';
+import '../data/services/rz_node_db.dart';
+import '../data/services/rz_paths.dart';
+import '../data/services/rz_sync.dart';
 import '../models/message_model.dart';
 import 'auth_providers.dart';
 
@@ -59,17 +62,21 @@ class ChatListNotifier extends Notifier<List<Conversation>> {
   }
 
   void toggleMute(String convId) {
+    // v4.4.0 FIX: mute now goes through the repository so the mutedBy
+    // node is written (the old path mutated DemoData directly and the
+    // merge restored the unmuted state).
     final c = ref.read(chatRepoProvider).conversationById(convId);
-    final i =
-        DemoData.I.conversations.indexWhere((x) => x.id == convId);
-    if (i >= 0) {
-      DemoData.I.conversations[i] = c.copyWith(muted: !c.muted);
-    }
+    ref.read(chatRepoProvider).setMuted(convId, !c.muted);
     refresh();
   }
 
   void delete(String convId) {
+    // v4.4.0 FIX: the chat index entry is removed from the DB — the old
+    // local-only delete resurrected the thread on the next snapshot.
     DemoData.I.conversations.removeWhere((c) => c.id == convId);
+    if (RzSync.I.attached) {
+      RzNodeDB.I.remove('${RzDbPaths.nUserChats}/${DemoData.I.currentUserId}/$convId');
+    }
     refresh();
   }
 }

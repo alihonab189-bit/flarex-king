@@ -65,7 +65,7 @@ class ChatRepositoryImpl implements ChatRepository {
   ChatRepositoryImpl(this._ref);
 
   bool get _demo => true; // local reactive store is the render source;
-  // RzSync mirrors chats to the REAL Firebase RTDB.
+  // RzSync mirrors chats across the FLAREX NET mesh (zero Firebase).
   String get _meId => DemoData.I.currentUserId;
 
   /// ALL conversations are REAL now (no bot theatre anywhere).
@@ -77,10 +77,11 @@ class ChatRepositoryImpl implements ChatRepository {
     for (final c in DemoData.I.conversations) {
       if (c.id == id) return c;
     }
-    // Unknown id — never crash: fall back to the newest thread (or a ghost).
-    return DemoData.I.conversations.isNotEmpty
-        ? DemoData.I.conversations.first
-        : const Conversation(id: 'ghost', participantIds: []);
+    // v4.4.0 FIX: the old fallback returned the FIRST conversation when
+    // the id was unknown — a send into a not-yet-pulled thread landed in
+    // a RANDOM thread. A true ghost is returned instead: never crashes,
+    // never cross-wires.
+    return Conversation(id: id, participantIds: const []);
   }
 
   /// Hide messages deleted "for me" from a read view.
@@ -116,19 +117,37 @@ class ChatRepositoryImpl implements ChatRepository {
   }
 
   /// Disappearing-messages sweep: drops messages whose window elapsed.
+  /// v4.4.0: expired messages are deleted from the device DB too — the
+  /// old sweep edited memory only, so a restart resurrected them.
   void sweepExpired() {
+    final now = DateTime.now().millisecondsSinceEpoch;
     for (var i = 0; i < DemoData.I.conversations.length; i++) {
       final c = DemoData.I.conversations[i];
-      final kept = c.messages.where((m) {
-        switch (m.disappear) {
-          case DisappearAfter.h24: return m.minutesAgo < 24 * 60;
-          case DisappearAfter.d7: return m.minutesAgo < 7 * 24 * 60;
-          case DisappearAfter.d90: return m.minutesAgo < 90 * 24 * 60;
-          case DisappearAfter.off: return true;
+      final kept = <Message>[];
+      final expired = <String>[];
+      for (final m in c.messages) {
+        final limit = switch (m.disappear) {
+          DisappearAfter.h24 => 24 * 60,
+          DisappearAfter.d7 => 7 * 24 * 60,
+          DisappearAfter.d90 => 90 * 24 * 60,
+          DisappearAfter.off => null,
+        };
+        if (limit != null && m.minutesAgo >= limit) {
+          expired.add(m.id);
+        } else {
+          kept.add(m);
         }
-      }).toList();
-      if (kept.length != c.messages.length) {
+      }
+      if (expired.isNotEmpty) {
         DemoData.I.conversations[i] = c.copyWith(messages: kept);
+        if (RzSync.I.attached) {
+          _cloudF(() async {
+            for (final mid in expired) {
+              await RzNodeDB.I
+                  .remove('${RzDbPaths.nChats}/${c.id}/msgs/$mid');
+            }
+          }());
+        }
       }
     }
   }
@@ -146,15 +165,18 @@ class ChatRepositoryImpl implements ChatRepository {
     } else {
       DemoData.I.conversations[i] = c.copyWith(participantIds: remaining);
     }
-    // REAL: leave on the network too.
+    // REAL: leave on the network too — remaining members drop me from
+    // the member set (was one-sided before).
     if (RzSync.I.attached) {
       _cloudF(RzSync.I.leaveChat(convId, c.participantIds));
+      _cloudF(RzSync.I.sendChatControl(chatId: convId, act: 'leave'));
     }
   }
 
   @override
   List<Conversation> conversations() {
     if (!_demo) return [];
+    Conversation.participantIdForUnread = _meId; // v4.4.0 unread semantics
     sweepExpired(); // expired disappearing messages vanish on every load
     final list = DemoData.I.conversations
         .where((c) => !c.isRequest && !c.archived)
@@ -170,6 +192,7 @@ class ChatRepositoryImpl implements ChatRepository {
   @override
   List<Conversation> archivedChats() {
     if (!_demo) return [];
+    Conversation.participantIdForUnread = _meId;
     sweepExpired();
     final list = DemoData.I.conversations
         .where((c) => !c.isRequest && c.archived)
@@ -181,8 +204,11 @@ class ChatRepositoryImpl implements ChatRepository {
   }
 
   @override
-  List<Conversation> requests() =>
-      _demo ? DemoData.I.conversations.where((c) => c.isRequest).toList() : [];
+  List<Conversation> requests() {
+    if (!_demo) return [];
+    Conversation.participantIdForUnread = _meId;
+    return DemoData.I.conversations.where((c) => c.isRequest).toList();
+  }
 
   @override
   Conversation conversationById(String id) => _visible(_conv(id));
@@ -211,9 +237,14 @@ class ChatRepositoryImpl implements ChatRepository {
             (m.type == MessageType.image ||
                 m.type == MessageType.video ||
                 m.type == MessageType.voice)) {
+          // v4.4.0 FIX: voice notes were uploaded as image/jpeg — bytes
+          // survived but the manifest metadata lied. Real mimes now.
           final up = m.type == MessageType.video
               ? await RzSync.I.uploadVideoFile(m.media!)
-              : await RzSync.I.uploadImageFile(m.media!);
+              : m.type == MessageType.voice
+                  ? await RzSync.I.uploadImageFile(m.media!,
+                      mime: 'audio/mp4')
+                  : await RzSync.I.uploadImageFile(m.media!);
           if (up != null) m = m.copyWith(media: up);
           final c2 = _conv(convId);
           final list = [...c2.messages];
@@ -227,20 +258,9 @@ class ChatRepositoryImpl implements ChatRepository {
             chatId: convId, members: members, m: m);
       }());
     }
-    if (!_isSimulated(convId)) {
-      // Real thread: honest delivered state — NO bot replies, ever.
-      Future.delayed(const Duration(milliseconds: 300), () {
-        final c2 = _conv(convId);
-        final list = [...c2.messages];
-        final idx = list.indexWhere((m) => m.id == msg.id);
-        if (idx >= 0) {
-          list[idx] = list[idx].copyWith(status: MessageStatus.delivered);
-          _replace(c2.copyWith(messages: list));
-          _bump(convId);
-        }
-      });
-      return;
-    }
+    // v4.4.0 FIX: the FAKE 300ms delivered tick is gone — ticks now move
+    // from REAL mesh acks (RzSync._onMessageAck flips the status when the
+    // peer's device actually confirms receipt).
   }
 
   @override
@@ -261,17 +281,13 @@ class ChatRepositoryImpl implements ChatRepository {
     );
     _replace(c.copyWith(messages: [...c.messages, msg]));
     _bump(convId);
-    // Honest delivered tick — no bot reply to a call entry.
-    Future.delayed(const Duration(milliseconds: 600), () {
-      final c2 = _conv(convId);
-      final list = [...c2.messages];
-      final idx = list.indexWhere((m) => m.id == msg.id);
-      if (idx >= 0) {
-        list[idx] = list[idx].copyWith(status: MessageStatus.delivered);
-        _replace(c2.copyWith(messages: list));
-        _bump(convId);
-      }
-    });
+    // v4.4.0 FIX: call logs now TRAVEL — the peer's thread used to show
+    // nothing at all. Delivered via the same msg envelope as messages.
+    if (RzSync.I.attached) {
+      final members = {...c.participantIds, _meId}.toList();
+      _cloudF(RzSync.I.pushChatMessage(
+          chatId: convId, members: members, m: msg));
+    }
   }
 
   void _bump(String convId) {
@@ -301,22 +317,38 @@ class ChatRepositoryImpl implements ChatRepository {
     _bump(convId);
     if (RzSync.I.attached) {
       _cloudF(RzSync.I.pushChatReactions(convId, messageId, reactions));
+      // v4.4.0: reactions reach the peer instantly (were DB-local only,
+      // so 👍 never appeared on the other device).
+      _cloudF(RzSync.I.sendChatControl(
+          chatId: convId, act: 'react', mid: messageId, emoji: emoji));
     }
   }
 
   @override
   Future<void> setTyping(String convId, bool typing) async {
-    _typing[convId] = typing;
-    _typingControllers.putIfAbsent(
-        convId, () => StreamController<bool>.broadcast());
-    _typingControllers[convId]!.add(typing);
+    // v4.4.0: typing is a REAL routed signal now — the old stream was
+    // dead code nothing ever emitted. Throttled to one envelope per 2.5s.
+    if (RzSync.I.attached) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (typing && now - (_lastTypingSent[convId] ?? 0) < 2500) return;
+      if (typing) _lastTypingSent[convId] = now;
+      final c = _conv(convId);
+      _cloudF(RzSync.I.sendTyping(
+          chatId: convId,
+          typing: typing,
+          members: {...c.participantIds, _meId}.toList()));
+    }
   }
+
+  final _lastTypingSent = <String, int>{};
 
   @override
   Stream<bool> typingStream(String convId) {
-    _typingControllers.putIfAbsent(
-        convId, () => StreamController<bool>.broadcast());
-    return _typingControllers[convId]!.stream;
+    // Fires true while a peer is typing (4s expiry), false otherwise.
+    return RzSync.I.typingChanged.stream.map((_) {
+      final names = RzSync.I.typingNamesFor(convId);
+      return names.isNotEmpty;
+    }).distinct();
   }
 
   @override
@@ -345,19 +377,34 @@ class ChatRepositoryImpl implements ChatRepository {
           .toList(),
     ));
     _bump(convId);
-    if (RzSync.I.attached) _cloudF(RzSync.I.markChatRead(convId));
+    if (RzSync.I.attached) {
+      _cloudF(RzSync.I.markChatRead(convId));
+      // v4.4.0: the sender's ticks turn blue for real.
+      _cloudF(RzSync.I.sendChatControl(chatId: convId, act: 'read'));
+    }
   }
 
   @override
   Future<void> pinMessage(String convId, String messageId) async {
     if (!_demo) return;
     final c = _conv(convId);
+    final target = c.messages.firstWhere((m) => m.id == messageId,
+        orElse: () => c.messages.last);
+    final nowPinned = !target.pinned;
     _replace(c.copyWith(
       messages: c.messages
-          .map((m) => m.id == messageId ? m.copyWith(pinned: !m.pinned) : m)
+          .map((m) => m.id == messageId
+              ? m.copyWith(pinned: nowPinned)
+              : m.copyWith(pinned: false))
           .toList(),
     ));
     _bump(convId);
+    // v4.4.0 FIX: pin now persists on the network (meta/pinnedBy was read
+    // by the merge but never written by anyone).
+    if (RzSync.I.attached) {
+      _cloudF(RzSync.I.sendChatControl(
+          chatId: convId, act: nowPinned ? 'pin' : 'unpin', mid: messageId));
+    }
   }
 
   @override
@@ -377,6 +424,9 @@ class ChatRepositoryImpl implements ChatRepository {
         '${RzDbPaths.nChats}/$convId/msgs/$messageId/text': text,
         '${RzDbPaths.nChats}/$convId/msgs/$messageId/editedText': text,
       }));
+      // v4.4.0: "(edited)" appears on every device now.
+      _cloudF(RzSync.I.sendChatControl(
+          chatId: convId, act: 'edit', mid: messageId, text: text));
     }
   }
 
@@ -390,6 +440,10 @@ class ChatRepositoryImpl implements ChatRepository {
     if (RzSync.I.attached) {
       _cloudF(RzNodeDB.I
           .remove('${RzDbPaths.nChats}/$convId/msgs/$messageId'));
+      // v4.4.0: unsend-for-everyone is REAL now — the confirmation
+      // dialog used to lie, the message survived on every other device.
+      _cloudF(RzSync.I.sendChatControl(
+          chatId: convId, act: 'unsend', mid: messageId));
     }
   }
 
@@ -443,6 +497,7 @@ class ChatRepositoryImpl implements ChatRepository {
     if (RzSync.I.attached) {
       _cloudF(RzNodeDB.I
           .put('${RzDbPaths.nChats}/$convId/meta/admins/$userId', true));
+      _broadcastGroupMeta(convId);
     }
   }
 
@@ -456,12 +511,16 @@ class ChatRepositoryImpl implements ChatRepository {
       adminIds: c.adminIds.where((a) => a != userId).toList(),
     ));
     _bump(convId);
-    // REAL: the member loses the room on their device too.
+    // REAL: the member loses the room on their device too (routed
+    // 'removed' control — the old DB patch edited MY database, not
+    // theirs, so the removed member kept the group forever).
     if (RzSync.I.attached) {
       _cloudF(RzNodeDB.I.patch({
         '${RzDbPaths.nChats}/$convId/meta/members/$userId': null,
         '${RzDbPaths.nUserChats}/$userId/$convId': null,
       }));
+      _cloudF(RzSync.I.sendChatControl(
+          chatId: convId, act: 'remove-member', target: userId));
     }
   }
 
@@ -558,9 +617,44 @@ class ChatRepositoryImpl implements ChatRepository {
           };
         }
         await RzNodeDB.I.patch(idx);
+        // v4.4.0 FIX: group IDENTITY now travels — a group created on
+        // this device rendered as an empty-name DM on every other device
+        // because meta was a local DB write only.
+        await RzSync.I.broadcastChatMeta(
+          chatId: c.id,
+          members: members,
+          meta: {
+            'type': meta['type'],
+            'name': meta['name'] ?? groupName,
+            'owner': meta['owner'],
+            'admins': meta['admins'],
+            'photo': meta['photo'],
+            'ts': DateTime.now().millisecondsSinceEpoch,
+          },
+        );
       }());
     }
     return c;
+  }
+
+  /// v4.4.0: push the CURRENT group identity to every member (rename,
+  /// photo change, membership changes).
+  void _broadcastGroupMeta(String convId) {
+    if (!RzSync.I.attached) return;
+    final c = _conv(convId);
+    final members = {...c.participantIds, _meId}.toList();
+    _cloudF(RzSync.I.broadcastChatMeta(
+      chatId: convId,
+      members: members,
+      meta: {
+        'type': 'group',
+        'name': c.groupName,
+        'owner': c.adminId,
+        'admins': {for (final a in c.adminIds) a: true},
+        'photo': c.groupAvatar,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      },
+    ));
   }
 
   @override
@@ -594,6 +688,7 @@ class ChatRepositoryImpl implements ChatRepository {
         if (meta.isNotEmpty) {
           await RzSync.I.pushChatMeta(convId, meta);
         }
+        _broadcastGroupMeta(convId);
       }());
     }
   }

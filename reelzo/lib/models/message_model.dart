@@ -38,8 +38,18 @@ class Conversation {
   Message get lastMessage =>
       messages.isNotEmpty ? messages.last : const Message.empty();
 
-  int get unreadCount =>
-      messages.where((m) => m.status == MessageStatus.delivered).length;
+  /// v4.4.0 FIX: unread counted MY OWN delivered messages (they went to
+  /// 'delivered' after send) and never counted real incoming ones (they
+  /// arrived hardcoded as 'read'). Only incoming delivered messages count.
+  int get unreadCount => messages
+      .where((m) =>
+          m.status == MessageStatus.delivered &&
+          m.senderId != participantIdForUnread)
+      .length;
+
+  /// Filled by the repository layer when computing unread counts —
+  /// the current user id. Kept off the constructor to stay copy-safe.
+  static String? participantIdForUnread;
 
   Conversation copyWith({
     String? id,
