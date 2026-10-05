@@ -398,8 +398,8 @@ class ContentRepositoryImpl implements ContentRepository {
 
   @override
   Comment addComment(String postId, String text, {String? parentId, String? image}) {
-    // Restricted users' comments land behind approval on posts they don't own.
-    final restricted = _ref.read(restrictedUsersProvider).contains(_meId);
+    // v4.4.0 FIX: commentControl ("Comments: everyone/followers/off") was
+    // persisted but enforced NOWHERE — every post accepted comments.
     final owner = postId.startsWith('reel_')
         ? DemoData.I.reels.cast<Reel?>().firstWhere(
               (r) => 'reel_${r!.id}' == postId,
@@ -409,6 +409,19 @@ class ContentRepositoryImpl implements ContentRepository {
               (p) => p!.id == postId,
               orElse: () => null,
             )?.userId;
+    if (owner != null && owner != _meId) {
+      final policy = _ref.read(settingsProvider).commentControl;
+      if (policy == 'off') {
+        throw RzCommentClosed('The author has limited comments on this post');
+      }
+      if (policy == 'followers' &&
+          !(DemoData.I.followGraph[owner]?.contains(_meId) ?? false)) {
+        throw RzCommentClosed(
+            'Only followers can comment on this post');
+      }
+    }
+    // Restricted users' comments land behind approval on posts they don't own.
+    final restricted = _ref.read(restrictedUsersProvider).contains(_meId);
     final needsApproval = restricted && owner != null && owner != _meId;
     final c = Comment(
       id: 'c_${const Uuid().v4().substring(0, 8)}',
@@ -904,6 +917,14 @@ class ContentRepositoryImpl implements ContentRepository {
     }
     return r;
   }
+}
+
+/// v4.4.0 — comment policy rejection (commentControl enforcement).
+class RzCommentClosed implements Exception {
+  final String message;
+  RzCommentClosed(this.message);
+  @override
+  String toString() => message;
 }
 
 /// Follow graph & social graph operations.

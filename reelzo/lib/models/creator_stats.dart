@@ -141,6 +141,14 @@ class Payout {
         date: j['date'] as String? ?? '',
         completed: j['completed'] as bool? ?? false,
       );
+
+  Payout copyWith({bool? completed}) => Payout(
+        id: id,
+        amount: amount,
+        method: method,
+        date: date,
+        completed: completed ?? this.completed,
+      );
 }
 
 class IncomeStream {

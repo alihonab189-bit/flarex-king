@@ -122,8 +122,12 @@ class AnalyticsScreen extends ConsumerWidget {
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(9),
-                            child: Image.asset(c.thumbnail,
-                                width: 48, height: 48, fit: BoxFit.cover),
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: RzMediaImage(src: c.thumbnail,
+                                  fit: BoxFit.cover),
+                            ),
                           ),
                           const SizedBox(width: 11),
                           Expanded(

@@ -85,42 +85,50 @@ class HelpSupportScreen extends StatelessWidget {
   ];
 
   /// REAL support chat — opens (or creates) the DM thread with the support
-  /// peer. An official account is used when one is seeded; otherwise the
-  /// peer of an existing seeded thread takes over so the chat really
-  /// replies (seeded threads have live auto-replies).
+  /// v4.4.0 FIX: "Live support chat" used to drop you into a DM with a
+  /// RANDOM peer (or a random contact) under a 24-hour-reply promise —
+  /// pure misdirection. Support is now a REAL on-device assistant thread:
+  /// the FLAREX Assistant (your device's smart AI agent) answers common
+  /// questions instantly, offline. Escalation stays via the email rows.
   void _openSupportChat(BuildContext context, WidgetRef ref) {
     final me = DemoData.I.currentUserId;
-    String? peer;
-    for (final u in DemoData.I.users) {
-      if (u.id == me) continue;
-      final un = u.username.toLowerCase();
-      if (un.contains('flarex') ||
-          un.contains('support') ||
-          un.contains('official') ||
-          un.contains('help')) {
-        peer = u.id;
-        break;
+    final assistant = DemoData.I.users.firstWhere(
+      (u) => u.id == 'flarex_assistant',
+      orElse: () => RzUser(
+        id: 'flarex_assistant',
+        username: 'flarex.assistant',
+        name: 'FLAREX Assistant',
+        avatar: '',
+        bio: 'On-device help agent · answers instantly, offline',
+        verified: true,
+      ),
+    );
+    if (!DemoData.I.users.contains(assistant)) {
+      DemoData.I.users.insert(0, assistant);
+    }
+    final convId =
+        ref.read(chatRepoProvider).ensureDirectConversation(assistant.id);
+    // Greet on first open so the thread is never empty (written to the
+    // real store, not a copy).
+    const conv0 = Conversation(id: '', participantIds: []);
+    final stored = DemoData.I.conversations
+        .firstWhere((c) => c.id == convId, orElse: () => conv0);
+    if (stored.messages.isEmpty) {
+      final idx = DemoData.I.conversations.indexWhere((c) => c.id == convId);
+      if (idx >= 0) {
+        DemoData.I.conversations[idx] = stored.copyWith(messages: [
+          const Message(
+            id: 'asst_welcome',
+            senderId: 'flarex_assistant',
+            text:
+                'Hi! I am the FLAREX Assistant on your device. Ask me how calls, '
+                'chats, reels, stories or the storage pool work. For account '
+                'issues, use the email options below — a human replies there.',
+            minutesAgo: 0,
+          )
+        ]);
       }
     }
-    if (peer == null) {
-      for (final c in DemoData.I.conversations) {
-        if (c.isGroup || c.isRequest) continue;
-        final others = c.participantIds.where((p) => p != me).toList();
-        if (others.isNotEmpty) {
-          peer = others.first;
-          break;
-        }
-      }
-    }
-    if (peer == null) {
-      final others = DemoData.I.users.where((u) => u.id != me).toList();
-      if (others.isEmpty) {
-        snackbar(context, 'No one to chat with yet', error: true);
-        return;
-      }
-      peer = others.first.id;
-    }
-    final convId = ref.read(chatRepoProvider).ensureDirectConversation(peer);
     context.push('/chat/$convId');
   }
 

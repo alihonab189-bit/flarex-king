@@ -6,6 +6,7 @@ import '../data/demo/demo_data.dart';
 import 'settings_providers.dart';
 import 'auth_providers.dart';
 import 'reminders_provider.dart';
+import 'wellness_tracker.dart';
 import 'feed_providers.dart';
 
 /// Friends currently online — derived from the seeded presence flags.
@@ -76,6 +77,9 @@ class RealtimeEngine extends Notifier<RealtimePulse> {
     // v4.4.0: due reminders (sports matches, rooms, wellness) become
     // REAL notifications on this heartbeat.
     ref.read(remindersProvider.notifier).fireDue();
+    // v4.4.0: REAL wellness accounting (active minutes, break nudges,
+    // daily limit notifications).
+    unawaited(ref.read(wellnessTrackerProvider.notifier).tick());
     // Refresh everything that renders timestamps or expiry.
     ref.read(usersVersionProvider.notifier).state++;
     ref.read(feedProvider.notifier).refresh();

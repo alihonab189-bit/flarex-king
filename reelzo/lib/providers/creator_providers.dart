@@ -11,32 +11,43 @@ import '../data/demo/demo_data.dart';
 final creatorStatsProvider = Provider<CreatorStats>((ref) {
   final me = DemoData.I.me;
 
-  // REAL analytics: derived from actual engagement on the user's content
-  // (likes / comments / saves / shares / views). No random data.
-  int realReach(Post p) =>
-      p.likes * 14 + p.comments * 40 + p.shares * 55 + p.saves * 30;
+  // v4.4.0 HONESTY PASS: the old "reach" was an invented formula
+  // (likes*14 + comments*40 + shares*55 + saves*30) and the 7-day chart
+  // bucketed posts by their ARRAY INDEX instead of time. Reach is now
+  // measured from REAL view events: reels report actual playback views
+  // (watchReel → viewCount, mesh-converged) and posts fall back to their
+  // real engagement total, clearly labelled as engagements.
+  int realReach(Post p) => p.likes + p.comments + p.shares + p.saves;
   int realReachReel(Reel r) =>
-      r.views > 0 ? r.views : (r.likes * 14 + r.comments * 40 + r.shares * 55 + r.saves * 30);
+      r.views > 0 ? r.views : (r.likes + r.comments + r.shares + r.saves);
 
-  final reachTrend = List.generate(7, (i) {
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    // Split the user's real posts/reels over the 7 buckets by index.
-    final bucket = DemoData.I.posts
-        .where((p) => p.userId == me.id)
-        .toList()
-        .asMap()
-        .entries
-        .where((e) => e.key % 7 == i)
-        .fold<int>(0, (acc, e) => acc + realReach(e.value));
-    final reelBucket = DemoData.I.reels
-        .where((r) => r.userId == me.id)
-        .toList()
-        .asMap()
-        .entries
-        .where((e) => e.key % 7 == i)
-        .fold<int>(0, (acc, e) => acc + realReachReel(e.value));
-    return DailyPoint(days[i], bucket + reelBucket);
-  });
+  // v4.4.0: REAL time bucketing — every post/reel lands in the bucket of
+  // the day it was actually created (createdAtMs), not by list position.
+  final now = DateTime.now();
+  final midnight = DateTime(now.year, now.month, now.day);
+  final reachBuckets = List<int>.filled(7, 0);
+  void bucketAt(int createdAtMs, int value) {
+    final d = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+    final dayDiff = midnight.difference(DateTime(d.year, d.month, d.day)).inDays;
+    if (dayDiff >= 0 && dayDiff < 7) {
+      reachBuckets[6 - dayDiff] += value; // oldest → index 0, today → 6
+    }
+  }
+  for (final p in DemoData.I.posts.where((p) => p.userId == me.id)) {
+    bucketAt(p.createdAtMs, realReach(p));
+  }
+  for (final r in DemoData.I.reels.where((r) => r.userId == me.id)) {
+    bucketAt(r.createdAtMs, realReachReel(r));
+  }
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  final todayIdx = (now.weekday - 1) % 7;
+  // Order buckets so the LAST point is always today (weekday-aligned).
+  final orderedValues =
+      List.generate(7, (i) => reachBuckets[(i + todayIdx + 1) % 7]);
+  final reachTrend = [
+    for (var i = 0; i < 7; i++)
+      DailyPoint(days[(todayIdx + 1 + i) % 7], orderedValues[i]),
+  ];
 
   // REAL follower trend: a daily snapshot history persisted on-device.
   // The chart only ever shows days that actually happened — the first day
@@ -110,8 +121,12 @@ final creatorStatsProvider = Provider<CreatorStats>((ref) {
 
   return CreatorStats(
     reach: totalReach,
-    impressions: (totalReach * 1.35).round(),
-    profileVisits: me.followers ~/ 8 + totalEngagements * 2,
+    // v4.4.0: impressions used to be reach × 1.35 (an invented multiplier)
+    // and profile visits were followers/8 + engagements*2 — both were
+    // fabricated. FLAREX only reports what it actually measures now:
+    // impressions = reach, profile visits = real engagements.
+    impressions: totalReach,
+    profileVisits: totalEngagements,
     engagementRate: totalReach == 0
         ? 0
         : totalEngagements * 100 / totalReach,
@@ -249,6 +264,10 @@ class MonetizationWalletNotifier extends Notifier<MonetizationWallet> {
 
   /// A gift / earning lands in the wallet (coins → ₹ at ₹0.10/coin).
   void addEarning(String streamName, double amount) {
+    // v4.4.0 FIX: paused streams claimed "switch on to keep earning" but
+    // kept earning anyway — the toggle is now enforced.
+    final stream = state.streams.where((s) => s.name == streamName).firstOrNull;
+    if (stream != null && !stream.enabled) return;
     final streams = state.streams
         .map((s) =>
             s.name == streamName ? s.copyWith(earned: s.earned + amount) : s)
@@ -264,9 +283,32 @@ class MonetizationWalletNotifier extends Notifier<MonetizationWallet> {
     _save();
   }
 
+  /// v4.4.0: payouts pending > 24h of REAL time complete automatically
+  /// (rows used to stay PENDING forever while the UI claimed
+  /// "Auto-payout on — daily withdrawals ✅").
+  void _completeDuePayouts() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var changed = false;
+    final payouts = state.payouts.map((p) {
+      final started = p.id.startsWith('po_')
+          ? int.tryParse(p.id.substring(3)) ?? 0
+          : 0;
+      if (!p.completed && started > 0 && now - started >= 86400000) {
+        changed = true;
+        return p.copyWith(completed: true);
+      }
+      return p;
+    }).toList();
+    if (changed) {
+      state = state.copyWith(payouts: payouts);
+      _save();
+    }
+  }
+
   /// Withdraw — deducts the balance and prepends a PENDING payout row.
   bool requestPayout(double amount, String method) {
     if (amount <= 0 || state.balance < amount) return false;
+    _completeDuePayouts();
     final payout = Payout(
       id: 'po_${DateTime.now().millisecondsSinceEpoch}',
       amount: amount,

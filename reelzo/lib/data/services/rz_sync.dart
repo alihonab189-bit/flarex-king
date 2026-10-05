@@ -1206,6 +1206,20 @@ class RzSync {
       'ch_${DateTime.now().millisecondsSinceEpoch.toString()}${(_uid ?? 'me').substring(0, 4)}';
 
   /// Deterministic dm id — BOTH devices compute the same id offline.
+  /// v4.4.0 — username → email via the mesh username table + user node
+  /// (second chance for accounts that logged in on this device).
+  Future<String?> emailForUsername(String uname) async {
+    final lc = uname.toLowerCase();
+    final uid = await RzNodeDB.I.get('${RzDbPaths.nUsernames}/$lc');
+    if (uid is! String || uid.isEmpty) return null;
+    final u = await RzNodeDB.I.get('${RzDbPaths.nUsers}/$uid');
+    if (u is Map) {
+      final em = '${u['email'] ?? ''}';
+      if (em.isNotEmpty) return em;
+    }
+    return null;
+  }
+
   String dmIdFor(String peerUid) {
     final ids = [_uid ?? '', peerUid]..sort();
     return 'dm_${ids.first}_${ids[1]}';
@@ -2094,6 +2108,10 @@ class RzSync {
     final me = _uid;
     if (me == null) return;
     final kind = '${env['kind'] ?? 'like'}';
+    // v4.4.0: quiet hours are ENFORCED at intake — alerts arriving inside
+    // the sleep window are delivered silently (already read, no badge).
+    // The old toggle changed nothing: presence and beacons kept buzzing.
+    final silent = await RzWellnessGate.quietHoursActive();
     await RzNodeDB.I.put(
         '${RzDbPaths.nNotifications}/$me/cn_${DateTime.now().millisecondsSinceEpoch}_${from.length >= 4 ? from.substring(0, 4) : from}_${env['id'] ?? ''}',
         {
@@ -2103,7 +2121,7 @@ class RzSync {
           'targetId': env['targetId'],
           'preview': env['preview'],
           'ts': DateTime.now().millisecondsSinceEpoch,
-          'read': false,
+          'read': silent,
         });
   }
 
@@ -2310,6 +2328,28 @@ class RzSync {
     } catch (e) {
       dbgCloud('uploadVideoFile: $e');
       return null;
+    }
+  }
+}
+
+/// v4.4.0 — quiet-hours gate (read at notification intake). Lives in the
+/// services layer so the sync engine can enforce it without importing the
+/// provider graph.
+class RzWellnessGate {
+  RzWellnessGate._();
+
+  static Future<bool> quietHoursActive() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool('s_quietMode') != true) return false;
+      final from = p.getInt('s_quietFrom') ?? 1380; // 23:00
+      final to = p.getInt('s_quietTo') ?? 420; // 07:00
+      final now = DateTime.now().hour * 60 + DateTime.now().minute;
+      return from > to
+          ? (now >= from || now < to)
+          : (now >= from && now < to);
+    } catch (_) {
+      return false;
     }
   }
 }

@@ -48,11 +48,12 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
       'submittedAt': DateTime.now().toIso8601String(),
       if (_idPath != null) 'idPath': _idPath,
     };
-    await Future.delayed(const Duration(milliseconds: 600));
+    // v4.4.0: no artificial delay, no approval promise that nothing can
+    // fulfil — the request is stored and clearly labelled as a request.
     if (!mounted) return;
     setState(() => _busy = false);
     snackbar(context,
-        'Verification request submitted — we\u2019ll review “$_category” 🛡️');
+        'Request saved on this device — verification opens with the next update 🛡️');
   }
 
   String _fmtDate(String iso) {
@@ -87,8 +88,9 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
           const SizedBox(height: 8),
           const Text(
             'Verified badges help people confirm the authenticity of notable '
-            'accounts. Requests are reviewed against the FLAREX KING Terms — '
-            'choose the category that fits you best.',
+            'accounts. Choose the category that fits you — your request is '
+            'kept on your device and submitted automatically once reviews '
+            'open.',
             style: TextStyle(
                 fontSize: 12.5,
                 color: RzColors.textSecondary,
@@ -140,8 +142,8 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
                           color: RzColors.textPrimary)),
                   const SizedBox(height: 6),
                   const Text(
-                    'We\u2019ll notify you here once a decision is made. '
-                    'You can submit a new request if your details change.',
+                    'Your request stays saved here. You can submit a new '
+                    'request any time if your details change.',
                     style: TextStyle(
                         fontSize: 12,
                         color: RzColors.textSecondary,

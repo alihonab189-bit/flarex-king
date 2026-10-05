@@ -3,6 +3,10 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/services/rz_node_db.dart';
+import '../data/services/rz_paths.dart';
+import '../data/services/rz_sync.dart';
+
 /// REAL coin-funded promotions — persisted under 'rz_promos_v1' (JSON list).
 /// A promotion is started with a real coinsProvider.spend() (the UI refuses
 /// to start it when the balance is short); views then accrue
@@ -35,7 +39,9 @@ class RzPromo {
     this.audience = 'Automatic',
   });
 
-  /// Deterministic total reach: budgetCoins × 40.
+  /// v4.4.0 HONESTY: this is an ESTIMATE of the audience the promotion
+  /// targets (budget × 40 accounts), not a measured view count. The UI
+  /// labels it 'est. reach' everywhere — FLAREX does not invent numbers.
   int get reach => budgetCoins * 40;
 
   /// Elapsed fraction of the 24h delivery window (0..1).
@@ -140,6 +146,22 @@ class PromoNotifier extends Notifier<List<RzPromo>> {
       ...state,
     ];
     _save();
+    // v4.4.0: a boost is REAL distribution — the promoted post is
+    // re-broadcast across the mesh (its node re-pushes to every peer),
+    // so it re-surfaces in feeds instead of the old behaviour of
+    // spending coins with zero actual delivery.
+    _rebroadcast(targetId);
+  }
+
+  void _rebroadcast(String postId) {
+    // Import cycle-safe: use the node DB + mesh through RzSync directly.
+    // (promo_providers already runs inside the app graph.)
+    Future<void>.microtask(() async {
+      final node = RzNodeDB.I.peek('${RzDbPaths.nPosts}/$postId');
+      if (node is Map) {
+        RzSync.I.broadcastPost(postId);
+      }
+    });
   }
 
   /// Stop a running promotion — status 'Ended', numbers frozen at now.

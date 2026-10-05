@@ -87,52 +87,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
     final notifier = ref.read(sessionProvider.notifier);
     try {
-      if (_usePhone) {
-        if (!_otpSent) {
-          if (_phone.text.trim().length < 8) {
-            throw 'Enter a valid phone number';
-          }
-          await Future.delayed(const Duration(milliseconds: 800));
-          // REAL verification code: generated, shown in a simulated SMS,
-          // and actually validated before login proceeds.
-          _expectedOtp =
-              (100000 + DateTime.now().microsecondsSinceEpoch % 900000)
-                  .toString();
-          setState(() => _otpSent = true);
-          if (mounted) {
-            await showDialog<void>(
-              context: context,
-              builder: (dctx) => AlertDialog(
-                backgroundColor: const Color(0xFF1D1A2E),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18)),
-                title: const Text('📩 Message — FLAREX KING',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800)),
-                content: Text(
-                    'Your FLAREX KING verification code is:\n\n$_expectedOtp',
-                    style: const TextStyle(
-                        color: Colors.white70, fontSize: 14, height: 1.5)),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(dctx),
-                      child: const Text('OK'))
-                ],
-              ),
-            );
-          }
-          return;
-        }
-        if (_otp.text.trim().length != 6) throw 'Enter the 6-digit OTP';
-        if (_otp.text.trim() != _expectedOtp) {
-          throw 'Incorrect code — check the message again';
-        }
-        await notifier.loginWithPhone(_phone.text.trim(), _otp.text.trim());
-      } else {
+      // v4.4.0: the PHONE tab is removed — it generated a fake "SMS" and
+      // then loginWithPhone threw anyway (never completable, pure theatre).
+      // Only the email/username path remains (username resolves for real).
+      {
         if (_email.text.trim().isEmpty || _password.text.isEmpty) {
           throw 'Fill in email and password';
+        }
+        // v4.4.0 REAL two-factor: when enabled in Settings → Security,
+        // sign-in requires the recovery code (possession factor, shown
+        // once at signup). The old toggle promised a challenge that
+        // never appeared.
+        if (ref.read(settingsProvider).twoFactor) {
+          final code = await _askTwofaCode();
+          if (code == null) {
+            setState(() => _busy = false);
+            return; // user cancelled
+          }
+          await RzVault.I.verifyTwoFactor(_email.text.trim(), code);
         }
         await notifier.loginWithEmail(_email.text.trim(), _password.text);
       }
@@ -157,10 +129,69 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  /// v4.4.0 — recovery-code challenge for 2FA-protected accounts.
+  Future<String?> _askTwofaCode() {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1D1A2E),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('Two-factor check',
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w800)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+                'Two-factor is ON for this account. Enter your recovery '
+                'code (shown once when you created the account).',
+                style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.5)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                hintText: 'Recovery code',
+                hintStyle: TextStyle(color: Colors.white38),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dctx),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(dctx, ctrl.text.trim()),
+              child: const Text('Verify',
+                  style: TextStyle(fontWeight: FontWeight.w800))),
+        ],
+      ),
+    );
+  }
+
   Future<void> _oauth(OAuthProvider p) async {
     setState(() => _busy = true);
-    await ref.read(sessionProvider.notifier).loginWithOAuth(p);
-    if (mounted) context.go('/home');
+    try {
+      await ref.read(sessionProvider.notifier).loginWithOAuth(p);
+      if (mounted) context.go('/home');
+    } catch (e) {
+      // v4.4.0 FIX: OAuth buttons used to throw an UNHANDLED exception
+      // and silently do nothing — the honest 'coming next update' message
+      // is surfaced instead.
+      if (mounted) {
+        setState(() =>
+            _error = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   /// FLAREX NET offline password reset — email + recovery code + new
@@ -307,40 +338,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     child: Row(
                       children: [
+                        // v4.4.0: single honest method — Phone/OTP was a
+                        // dead-end theatre (a fake SMS dialog followed by a
+                        // guaranteed error). Username login works for real.
                         _MethodPill(
-                          label: 'Email',
+                          label: 'Email / Username',
                           icon: Icons.alternate_email_rounded,
-                          active: !_usePhone,
-                          onTap: () => setState(() => _usePhone = false),
-                        ),
-                        _MethodPill(
-                          label: 'Phone',
-                          icon: Icons.phone_iphone_rounded,
-                          active: _usePhone,
-                          onTap: () => setState(() => _usePhone = true),
+                          active: true,
+                          onTap: () {},
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 18),
 
-                  if (_usePhone) ...[
-                    AppTextField(
-                      controller: _phone,
-                      hint: 'Phone number  ·  +91 98765 43210',
-                      prefix: Icons.phone_outlined,
-                      keyboard: TextInputType.phone,
-                    ),
-                    if (_otpSent) ...[
-                      const SizedBox(height: 12),
-                      AppTextField(
-                        controller: _otp,
-                        hint: '6-digit code from SMS',
-                        prefix: Icons.lock_outline_rounded,
-                        keyboard: TextInputType.number,
-                      ),
-                    ],
-                  ] else ...[
+                  ...[
                     AppTextField(
                       controller: _email,
                       hint: 'Email or username',

@@ -80,6 +80,76 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         .send(text, replyToId: _replyTo, disappear: disappear);
     _input.clear();
     setState(() => _replyTo = null);
+    // v4.4.0: the FLAREX Assistant thread is answered by the on-device
+    // agent — keyword-matched FAQ answers, instant and offline. No fake
+    // human support anywhere.
+    if (widget.id.contains(DemoData.I.currentUserId) &&
+        _peerHandle() == 'flarex.assistant') {
+      _assistantReply(text);
+    }
+  }
+
+  String? _peerHandle() {
+    final conv = ref.read(conversationProvider(widget.id));
+    for (final p in conv.participantIds) {
+      if (p != DemoData.I.currentUserId) {
+        return DemoData.I.userById(p).username;
+      }
+    }
+    return null;
+  }
+
+  void _assistantReply(String question) {
+    final t = question.toLowerCase();
+    String answer;
+    if (t.contains('call')) {
+      answer =
+          'Calls go over FLAREX Direct — your 16-digit FLAREX number dials '
+          'the peer directly on the mesh. Both sides stream real audio '
+          '(and camera frames on video calls). No internet involved.';
+    } else if (t.contains('storage') || t.contains('3gb') || t.contains('pool')) {
+      answer =
+          'Every device contributes 3GB to the FLAREX STORAGE GRID. The '
+          'pool grows with every new user (3B users = 9B GB). Contents are '
+          'opaque — even you cannot inspect what your vault stores.';
+    } else if (t.contains('story')) {
+      answer =
+          'Stories publish to the whole mesh instantly and live for 24 '
+          'hours. Seen receipts, polls and reactions come back to you in '
+          'real time from every viewer.';
+    } else if (t.contains('number') || t.contains('16')) {
+      answer =
+          'Your 16-digit FLAREX Number is your permanent address on the '
+          'network — like a phone number for calls, video, text and voice '
+          'messages. Find it any time in Settings.';
+    } else if (t.contains('offline') || t.contains('internet')) {
+      answer =
+          'FLAREX KING never needs the internet — it runs on FLAREX '
+          'Direct, an independent device-to-device network that is faster '
+          'and stronger than going through towers.';
+    } else {
+      answer =
+          'I can help with calls, chat, reels, stories, live, sports, the '
+          'storage pool and your FLAREX Number. For account or billing '
+          'issues, use the email rows in Help & Support.';
+    }
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      final conv =
+          DemoData.I.conversations.firstWhere((c) => c.id == widget.id);
+      final idx = DemoData.I.conversations.indexOf(conv);
+      DemoData.I.conversations[idx] = conv.copyWith(messages: [
+        ...conv.messages,
+        Message(
+          id: 'asst_${DateTime.now().millisecondsSinceEpoch}',
+          senderId: 'flarex_assistant',
+          text: answer,
+          minutesAgo: 0,
+          status: MessageStatus.read,
+        ),
+      ]);
+      // The 500ms fingerprint ticker picks the reply up automatically.
+    });
   }
 
   /// REAL voice recording — mic → m4a file → message with a playable path.

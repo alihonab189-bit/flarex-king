@@ -153,8 +153,8 @@ class _MonetizationScreenState extends ConsumerState<MonetizationScreen> {
                                     snackbar(
                                         context,
                                         v
-                                            ? 'Auto-payout on — daily withdrawals ✅'
-                                            : 'Auto-payout off');
+                                            ? 'Auto-payout on — payouts complete within 24 hours'
+                                            : 'Auto-payout off — request withdrawals manually');
                                   },
                                 ),
                               ),
@@ -301,7 +301,7 @@ class _MonetizationScreenState extends ConsumerState<MonetizationScreen> {
                         Text(
                             _subLaunched
                                 ? 'Tap to change your monthly price'
-                                : 'Pick a monthly price — fans subscribe from your profile',
+                                : 'Pick a monthly price — subscriptions launch with the next update',
                             style: const TextStyle(
                                 fontSize: 11.5,
                                 color: RzColors.textSecondary,
@@ -602,7 +602,7 @@ class _MonetizationScreenState extends ConsumerState<MonetizationScreen> {
                 Text(
                     _subLaunched
                         ? 'Live at $_subTier/mo — pick a new price any time'
-                        : 'Pick a monthly price. Fans subscribe from your profile.',
+                        : 'Set your price now so it is live the moment subscriptions switch on.',
                     style: const TextStyle(
                         fontSize: 11.5, color: RzColors.textSecondary)),
                 const SizedBox(height: 16),

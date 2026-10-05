@@ -202,7 +202,25 @@ class AuthRepositoryImpl implements AuthRepository {
   // ─────────────────────────────────────────────────────── LOGIN ──
   @override
   Future<RzUser> loginWithEmail(String email, String password) async {
-    await RzVault.I.signIn(email, password);
+    // v4.4.0: the field said "Email or username" but only email worked —
+    // usernames now resolve through the mesh username claim table and
+    // (for local accounts) the device vault's own username index.
+    var identifier = email.trim().toLowerCase();
+    if (!identifier.contains('@')) {
+      String? resolvedEmail;
+      // 1) my own vault records (works fully offline, any account on
+      //    this device).
+      final vaultEmail = await RzVault.I.emailForUsername(identifier);
+      if (vaultEmail != null) resolvedEmail = vaultEmail;
+      // 2) the network username table (other accounts that logged in here).
+      resolvedEmail ??= await RzSync.I.emailForUsername(identifier);
+      if (resolvedEmail == null) {
+        throw RzAuthException('uname-unknown',
+            'No account found for @$identifier on this device.');
+      }
+      identifier = resolvedEmail;
+    }
+    await RzVault.I.signIn(identifier, password);
     final me = await _loadMeOrBootstrap();
     if (me == null) {
       throw RzAuthException('profile', 'Could not load your profile.');

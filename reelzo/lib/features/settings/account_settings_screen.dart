@@ -148,52 +148,35 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 40),
         children: [
-          // Accounts
-          _Group('Your accounts'),
-          ...DemoData.I.users.where((u) => u.id != 'u11').take(4).map((u) {
-            final active = u.id == me.id;
-            return ListTile(
-              onTap: () async {
-                await ref.read(sessionProvider.notifier).switchAccount(u.id);
-                snackbar(context, 'Switched to @${u.username}');
-              },
-              leading: AppAvatar(src: u.avatar, size: 44),
-              title: Row(
-                children: [
-                  Flexible(
-                    child: Text(u.username,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontFamily: ReelzoTheme.fontFamily,
-                            fontSize: 14,
-                            fontWeight:
-                                active ? FontWeight.w800 : FontWeight.w600,
-                            color: RzColors.textPrimary)),
-                  ),
-                  if (active) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: RzColors.accent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                      child: const Text('ACTIVE',
-                          style: TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w900,
-                              color: RzColors.accent,
-                              letterSpacing: 0.5)),
-                    ),
-                  ],
-                ],
+          // v4.4.0 FIX: the "Your accounts" switcher was destructive
+          // theatre — every entry (mesh peers, not your accounts!) logged
+          // you out via an unhandled exception. Multi-account sessions are
+          // not supported; the honest single-account panel replaces it.
+          _Group('Signed-in account'),
+          ListTile(
+            leading: AppAvatar(src: me.avatar, size: 44),
+            title: Text(me.username,
+                style: const TextStyle(
+                    fontFamily: ReelzoTheme.fontFamily,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: RzColors.textPrimary)),
+            subtitle: Text(me.accountType.name),
+            trailing: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: RzColors.accent.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(100),
               ),
-              subtitle: Text(u.accountType.name),
-              trailing: const Icon(Icons.swap_horiz_rounded,
-                  size: 20, color: RzColors.textTertiary),
-            );
-          }),
+              child: const Text('ACTIVE',
+                  style: TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w900,
+                      color: RzColors.accent,
+                      letterSpacing: 0.5)),
+            ),
+          ),
 
           _Group('Account type'),
           ...const [
@@ -272,13 +255,9 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
             onTap: _openVerification,
           ),
 
+          // v4.4.0: the "Supervision" tile was a toast with nothing behind
+          // it — removed (Wellness has the REAL daily limit + quiet hours).
           _Group('Family & supervision'),
-          ListTile(
-            leading: const Icon(Icons.family_restroom_rounded, size: 22),
-            title: const Text('Supervision / parental controls'),
-            subtitle: const Text('Manage a teen\u2019s experience'),
-            onTap: () => snackbar(context, 'Supervision tools opened'),
-          ),
           ListTile(
             leading: const Icon(Icons.timelapse_rounded, size: 22),
             title: const Text('Your activity & screen time'),

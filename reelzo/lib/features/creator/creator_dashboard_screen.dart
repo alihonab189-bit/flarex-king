@@ -8,6 +8,7 @@ import '../../core/utils/formatters.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/creator_providers.dart';
 import '../../widgets/app_avatar.dart';
+import '../../widgets/rz_media.dart';
 import '../../widgets/charts.dart';
 import '../../widgets/common.dart';
 import '../../core/router/app_router.dart';
@@ -133,18 +134,19 @@ class CreatorDashboardScreen extends ConsumerWidget {
           // Stat grid
           Row(
             children: [
+              // v4.4.0: the hardcoded '+12.4%' / '+8.1%' / '+1.2%'
+              // deltas were fabricated — removed. Deltas appear only
+              // from real persisted history (followers).
               _StatCard(
                 icon: Icons.visibility_outlined,
                 label: 'Reach',
                 value: RzFormatters.compact(stats.reach),
-                delta: '+12.4%',
               ),
               const SizedBox(width: 10),
               _StatCard(
                 icon: Icons.touch_app_outlined,
                 label: 'Impressions',
                 value: RzFormatters.compact(stats.impressions),
-                delta: '+8.1%',
               ),
             ],
           ),
@@ -162,7 +164,6 @@ class CreatorDashboardScreen extends ConsumerWidget {
                 icon: Icons.favorite_outline_rounded,
                 label: 'Engagement',
                 value: '${stats.engagementRate.toStringAsFixed(1)}%',
-                delta: '+1.2%',
               ),
             ],
           ),
@@ -214,8 +215,14 @@ class CreatorDashboardScreen extends ConsumerWidget {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
-                      child: Image.asset(c.thumbnail,
-                          width: 52, height: 52, fit: BoxFit.cover),
+                      // v4.4.0: RzMediaImage renders real media —
+                      // Image.asset broke on vault/file thumbnails.
+                      child: SizedBox(
+                        width: 52,
+                        height: 52,
+                        child: RzMediaImage(src: c.thumbnail,
+                            fit: BoxFit.cover),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -300,11 +307,12 @@ class CreatorDashboardScreen extends ConsumerWidget {
                 onTap: () => context.push('/promotions'),
               ),
               const SizedBox(width: 10),
+              // v4.4.0: the "Branded content" tile was a toast with no
+              // feature behind it — removed until the tool exists.
               _ToolCard(
-                icon: Icons.storefront_outlined,
-                label: 'Branded content',
-                onTap: () =>
-                    snackbar(context, 'Branded content tools unlocked 🤝'),
+                icon: Icons.campaign_rounded,
+                label: 'Scheduled',
+                onTap: () => context.push('/scheduled'),
               ),
             ],
           ),
@@ -318,13 +326,13 @@ class _StatCard extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
-  final String delta;
+  final String? delta; // v4.4.0: optional — only real deltas are shown
 
   const _StatCard({
     required this.icon,
     required this.label,
     required this.value,
-    required this.delta,
+    this.delta,
   });
 
   @override
@@ -361,7 +369,7 @@ class _StatCard extends StatelessWidget {
                     color: RzColors.textPrimary,
                     letterSpacing: -0.6)),
             const SizedBox(height: 3),
-            Text(delta,
+            if (delta != null) Text(delta!,
                 style: const TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,

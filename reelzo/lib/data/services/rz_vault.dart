@@ -130,6 +130,26 @@ class RzVault {
   }
 
   // ── RECOVERY CODE RESET ────────────────────────────────────────────────
+  /// v4.4.0 — REAL two-factor: when 2FA is enabled, signing in requires
+  /// the one-time recovery code (possession factor) in addition to the
+  /// password. The code was shown exactly once at signup, so only the
+  /// account owner can pass. The old toggle promised a 6-digit challenge
+  /// that never existed.
+  Future<void> verifyTwoFactor(String email, String code) async {
+    final em = email.trim().toLowerCase();
+    final rec = await _accountRecord(em);
+    if (rec == null) {
+      throw RzAuthException('EMAIL_NOT_FOUND',
+          'No FLAREX vault for this email on this device.');
+    }
+    final salt = rec['salt'] as String? ?? '';
+    final normalized = code.trim().toLowerCase().replaceAll(RegExp(r'\s'), '');
+    if (normalized.length < 6 ||
+        _chainHash(normalized, salt) != rec['recoveryHash']) {
+      throw RzAuthException('bad-code', 'Recovery code does not match.');
+    }
+  }
+
   /// The offline password reset: recovery code + new password.
   Future<void> resetWithRecoveryCode(
       String email, String code, String newPassword) async {
@@ -216,6 +236,25 @@ class RzVault {
     _uid = nodeId;
     _nodeId = nodeId;
     _email = email;
+  }
+
+  /// v4.4.0 — username → email resolution for username login. Scans the
+  /// device vault's own account records (never leaves the device).
+  Future<String?> emailForUsername(String uname) async {
+    final lc = uname.toLowerCase();
+    final uid = await RzNodeDB.I.get('${RzDbPaths.nUsernames}/$lc');
+    if (uid is! String || uid.isEmpty) return null;
+    final all = await RzNodeDB.I.get(RzDbPaths.nVaultAccounts);
+    if (all is Map) {
+      for (final rec in all.values) {
+        if (rec is Map &&
+            '${rec['nodeId'] ?? rec['uid'] ?? ''}' == uid) {
+          final em = '${rec['email'] ?? ''}';
+          if (em.isNotEmpty) return em;
+        }
+      }
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>?> _accountRecord(String em) async {

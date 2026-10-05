@@ -7,6 +7,7 @@ import '../../core/utils/media_picker.dart';
 import '../../models/post_model.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/feed_providers.dart';
+import '../../data/repositories/content_repository.dart' show RzCommentClosed;
 import '../../providers/settings_providers.dart';
 import '../../widgets/app_avatar.dart';
 import '../../widgets/rz_media.dart';
@@ -47,11 +48,19 @@ class _CommentsScreenState extends ConsumerState<CommentsScreen> {
   void _send() {
     final text = _input.text.trim();
     if (text.isEmpty && _attachedImage == null) return;
-    ref.read(commentsProvider(widget.postId).notifier).add(
-          text,
-          parentId: _replyTo,
-          image: _attachedImage,
-        );
+    try {
+      ref.read(commentsProvider(widget.postId).notifier).add(
+            text,
+            parentId: _replyTo,
+            image: _attachedImage,
+          );
+    } on RzCommentClosed catch (e) {
+      // v4.4.0: the author's commentControl policy is enforced — show
+      // why instead of throwing a raw exception.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.message), behavior: SnackBarBehavior.floating));
+      return;
+    }
     _input.clear();
     setState(() {
       _replyTo = null;

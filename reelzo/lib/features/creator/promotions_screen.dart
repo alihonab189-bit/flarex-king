@@ -106,7 +106,8 @@ class _PromotionsScreenState extends ConsumerState<PromotionsScreen> {
     DemoData.I.logActivity(
         'Promotion started', '$_goal · 🪙$_budget');
     final reach = RzFormatters.compact(_budget * 40);
-    snackbar(context, '🚀 Promotion live — $reach accounts reached');
+    snackbar(context,
+        '🚀 Promotion live — est. $reach accounts in audience');
     setState(() {});
   }
 
@@ -153,7 +154,7 @@ class _PromotionsScreenState extends ConsumerState<PromotionsScreen> {
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Turn any post into an ad with coins. Reach accrues over 24 hours — views update live.',
+                    'Turn any post into an ad with coins. Your post is re-broadcast across the mesh and shown to an estimated audience — results depend on real engagement.',
                     style: TextStyle(
                         fontSize: 12.5,
                         color: RzColors.textPrimary,
@@ -466,13 +467,13 @@ class _PromotionsScreenState extends ConsumerState<PromotionsScreen> {
           const SizedBox(height: 8),
           Row(
             children: [
-              Text('+${RzFormatters.compact(views)} views',
+              Text('+${RzFormatters.compact(views)} est. views',
                   style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: RzColors.success)),
               Text(
-                  ' · ~${RzFormatters.compact(p.reach)} accounts · ${(fraction * 100).round()}% delivered',
+                  ' · est. ${RzFormatters.compact(p.reach)} accounts · ${(fraction * 100).round()}% delivered',
                   style: const TextStyle(
                       fontSize: 11, color: RzColors.textSecondary)),
               const Spacer(),

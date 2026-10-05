@@ -15,7 +15,7 @@ class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
   static const String _version = '4.3.0';
-  static const String _build = '28';
+  static const String _build = '29';
 
   Future<void> _openWebsite(BuildContext context) async {
     final uri = Uri.parse('https://flarex.app');

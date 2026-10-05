@@ -141,12 +141,15 @@ class _ProfileToolsScreenState extends ConsumerState<ProfileToolsScreen> {
           ),
           const SizedBox(height: 6),
           const _SectionLabel('ACCOUNT'),
+          // v4.4.0: the fake switcher (peers listed as accounts, logout
+          // on tap) is gone — honest signed-in row instead.
           _Tool(
-            icon: Icons.swap_horiz_rounded,
+            icon: Icons.verified_user_rounded,
             iconColor: RzColors.textPrimary,
-            title: 'Switch account',
-            subtitle: 'Signed in as @${me.username}',
-            onTap: () => _switchAccount(context),
+            title: 'Signed in as @${me.username}',
+            subtitle: 'One account per device · FLAREX vault',
+            chevron: false,
+            onTap: null,
           ),
           _Tool(
             icon: Icons.settings_outlined,
@@ -158,7 +161,7 @@ class _ProfileToolsScreenState extends ConsumerState<ProfileToolsScreen> {
           ),
           const SizedBox(height: 14),
           Center(
-            child: Text('FLAREX KING · v2.2.0',
+            child: Text('FLAREX KING · v4.4.0',
                 style: const TextStyle(
                     fontSize: 11,
                     color: RzColors.textTertiary,
@@ -170,52 +173,6 @@ class _ProfileToolsScreenState extends ConsumerState<ProfileToolsScreen> {
     );
   }
 
-  void _switchAccount(BuildContext context) {
-    final users = DemoData.I.users.where((u) => u.id != 'u11').take(4).toList();
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: RzColors.backgroundElev,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(RzTheme.rXl)),
-      ),
-      builder: (c2) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(14),
-              child: Text('Switch account',
-                  style: TextStyle(
-                      fontFamily: ReelzoTheme.fontFamily,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: RzColors.textPrimary)),
-            ),
-            ...users.map((u) => ListTile(
-                  leading: AppAvatar(src: u.avatar, size: 40),
-                  title: Text(u.username),
-                  subtitle: Text(u.name),
-                  trailing: u.id == DemoData.I.currentUserId
-                      ? const Icon(Icons.check_circle_rounded,
-                          color: RzColors.accent, size: 20)
-                      : null,
-                  onTap: () async {
-                    await ref
-                        .read(sessionProvider.notifier)
-                        .switchAccount(u.id);
-                    if (c2.mounted) Navigator.pop(c2);
-                    if (mounted) setState(() {});
-                    if (mounted) {
-                      snackbar(context, 'Switched to @${u.username}');
-                    }
-                  },
-                )),
-            const SizedBox(height: 10),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _SectionLabel extends StatelessWidget {
