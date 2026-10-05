@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -9,6 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/rz_toast.dart';
+import '../../data/services/rz_id.dart';
 import '../../models/post_model.dart';
 import '../../models/story_model.dart';
 import '../../providers/auth_providers.dart';
@@ -191,6 +194,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                           fontSize: 14.5,
                           fontWeight: FontWeight.w800,
                           color: RzColors.textPrimary)),
+                  // DISTINCT PROFILE ID (defect #15) — every account's own
+                  // permanent 16-digit FLAREX Number, right on the profile.
+                  // Tap copies it; peers reach this account by this number.
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: GestureDetector(
+                      onTap: () {
+                        Clipboard.setData(
+                            ClipboardData(text: me.id));
+                        rzToast('FLAREX Number copied');
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: RzColors.surface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                              color: RzColors.accent.withValues(alpha: 0.35)),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.tag_rounded,
+                              size: 12, color: RzColors.accent),
+                          const SizedBox(width: 5),
+                          Text(
+                              'FLAREX Number  ${RzId.pretty(me.id)}',
+                              style: const TextStyle(
+                                  fontFamily: ReelzoTheme.fontFamily,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.4,
+                                  color: RzColors.textSecondary)),
+                        ]),
+                      ),
+                    ),
+                  ),
                   if (me.isProfessional)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),

@@ -284,7 +284,12 @@ final searchProvider = FutureProvider.autoDispose
   // No fake latency — the store is local, results are instant.
   final q = query.toLowerCase().trim();
   final blocked = ref.watch(blockedUsersProvider);
-  // Private accounts stay invisible until you follow them.
+  // Private accounts stay invisible until you follow them — EXCEPT for a
+  // direct 16-digit FLAREX Number lookup: typing someone's address IS the
+  // intent, so identity resolves even when their content stays gated
+  // (defect #12: "Eke oporer I'd khujei pacchena").
+  final numericQ = q.replaceAll(' ', '');
+  final byNumber = RegExp(r'^\d{4,}$').hasMatch(numericQ);
   final canSee = DemoData.I.users
       .where((u) =>
           u.id == DemoData.I.currentUserId ||
@@ -292,12 +297,13 @@ final searchProvider = FutureProvider.autoDispose
           (!u.isPrivate && !blocked.contains(u.id)))
       .map((u) => u.id)
       .toSet();
-  final users = DemoData.I.users
-      .where((u) =>
-          canSee.contains(u.id) &&
-          (u.username.toLowerCase().contains(q) ||
-              u.name.toLowerCase().contains(q)))
-      .toList();
+  final users = DemoData.I.users.where((u) {
+    final nameHit = u.username.toLowerCase().contains(q) ||
+        u.name.toLowerCase().contains(q);
+    final numberHit = byNumber && u.id.contains(numericQ);
+    if (numberHit) return true;
+    return canSee.contains(u.id) && nameHit;
+  }).toList();
   final posts = DemoData.I.posts
       .where((p) =>
           canSee.contains(p.userId) &&

@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/rz_toast.dart';
 import '../../data/demo/demo_data.dart';
+import '../../data/services/rz_id.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/feed_providers.dart';
@@ -533,6 +535,39 @@ class _Header extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+          // DISTINCT PROFILE ID (defect #15) — every account's own
+          // permanent 16-digit FLAREX Number on their profile card.
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: GestureDetector(
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: user.id));
+                rzToast('FLAREX Number copied');
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: RzColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: RzColors.accent.withValues(alpha: 0.35)),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.tag_rounded,
+                      size: 12, color: RzColors.accent),
+                  const SizedBox(width: 5),
+                  Text('FLAREX Number  ${RzId.pretty(user.id)}',
+                      style: const TextStyle(
+                          fontFamily: ReelzoTheme.fontFamily,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: RzColors.textSecondary)),
+                ]),
+              ),
+            ),
           ),
           if (user.bio.isNotEmpty)
             Padding(
