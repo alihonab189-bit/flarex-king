@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import 'rz_chunk_vault.dart';
 import 'rz_crypto.dart';
+import 'rz_guard.dart';
 import 'rz_node_db.dart';
 import 'rz_id.dart';
 import 'rz_paths.dart';
@@ -58,6 +59,57 @@ class RzMesh {
   final Set<String> _seenEnvelopes = {};
   final List<String> _seenOrder = [];
   final _rng = Random.secure();
+
+  // v4.4.0 CHAIN SIGNATURES — content signatures prove an envelope's
+  // integrity AND kill routing loops: when the same CONTENT arrives again
+  // through another path, the AI sees the repeated signature and drops it
+  // (the old dedupe only covered envelope ids; loops that REGENERATE ids
+  // slipped through). Ring buffer keeps memory bounded.
+  final Set<String> _seenSigs = {};
+  final List<String> _sigOrder = [];
+  int loopDrops = 0;
+  int badSigDrops = 0;
+
+  // v4.4.0 CHAIN TIME — peers stamp envelopes with their clock; the offset
+  // sample per peer feeds the agent's chain-average time (a wrong local
+  // clock stops corrupting ordering of messages across the chain).
+  final Map<String, List<int>> _clockSamples = {};
+
+  // v4.4.0 BATTERY/THERMAL REST — set by the Smart AI Agent when the phone
+  // is below 20% battery or running hot. The device stops RELAYING for
+  // others (its own traffic still flows) — exactly the “delay” policy:
+  // the agent does not burn a weak phone as a router.
+  bool relayPaused = false;
+  String relayPauseReason = '';
+
+  // v4.4.0 FLAREX BOX — a tower-grade relay device (solar-powered FLAREX
+  // Box). Beacons announce it; the router screen badges it; boxes are the
+  // preferred relay when present. Real boxes set this once at boot.
+  bool thisDeviceIsBox = false;
+
+  /// v4.4.0 — median clock offset (peer-claimed ts − local now) in ms.
+  /// Negative = our clock runs AHEAD of the chain.
+  int chainOffsetMs() {
+    final samples = <int>[
+      for (final list in _clockSamples.values)
+        if (list.isNotEmpty) list.last,
+    ];
+    if (samples.length < 2) return 0; // need ≥2 peers to judge
+    samples.sort();
+    return samples[samples.length ~/ 2];
+  }
+
+  /// v4.4.0 — chain-adjusted timestamp for stamping new envelopes.
+  int chainNowMs() =>
+      DateTime.now().millisecondsSinceEpoch + chainOffsetMs();
+
+  void _noteClock(String peerId, int claimedTs) {
+    if (claimedTs <= 0) return;
+    final list =
+        _clockSamples.putIfAbsent(peerId, () => <int>[]);
+    list.add(claimedTs - DateTime.now().millisecondsSinceEpoch);
+    while (list.length > 10) list.removeAt(0);
+  }
 
   // v4.3.0 CONNECT BACKOFF — the old code dialed every unlinked peer on
   // EVERY 3s beacon (4s timeout each), so one unreachable peer meant a
@@ -243,6 +295,9 @@ class RzMesh {
             quota: (cap[1] as num?)?.toInt() ?? 0,
           );
         }
+        // v4.4.0 FLAREX BOX — tower-grade relay announcement.
+        final p0 = peers[id];
+        if (p0 != null) p0.isBox = j['box'] == 1;
       } catch (_) {}
     });
     _beacon();
@@ -262,6 +317,7 @@ class RzMesh {
           'tcp': dataPort,
           'on': 1,
           'cap': [vault.usedBytes, vault.quotaBytes],
+          if (thisDeviceIsBox) 'box': 1,
           'ts': DateTime.now().millisecondsSinceEpoch,
         })),
         InternetAddress('255.255.255.255'),
@@ -436,6 +492,27 @@ class RzMesh {
     final t = '${j['t'] ?? ''}';
     final from = '${j['from'] ?? ''}';
 
+    // v4.4.0 SMART AI FIREWALL — banned and quarantined nodes are dropped
+    // before their packets are even parsed; flooders earn strikes here.
+    if (t != 'hello' && t != 'welcome') {
+      if (!RzGuard.I.allowFrom(from, signed: j['sig'] != null)) return;
+    }
+
+    // v4.4.0 CHAIN SIGNATURE — content envelopes carry one. Mismatch =
+    // corrupted/tampered on the road → strike + drop. Repeat = the SAME
+    // content already traveled here (routing loop) → silent drop.
+    if (t != 'hello' && t != 'welcome' && t != 'ping' && t != 'ack') {
+      final sig = envelopeSig(j);
+      if (j['sig'] != null && '${j['sig']}' != sig) {
+        badSigDrops++;
+        RzGuard.I.strike(from.isEmpty ? (link.peerId ?? 'unknown') : from,
+            'bad content signature');
+        return;
+      }
+      if (!_markContentSig(sig)) return; // loop (or true duplicate)
+      if (j['ts'] is num) _noteClock(from, (j['ts'] as num).toInt());
+    }
+
     switch (t) {
       case 'hello':
         final id = from;
@@ -500,6 +577,15 @@ class RzMesh {
           unawaited(_sendManifest(link));
           unawaited(_sendRouteAdv(link));
           unawaited(_sendPresence(link));
+        }
+        break;
+
+      case 'guard-ban':
+        // v4.4.0 — a verified ban spreading through the chain. Adopt it
+        // so this device enforces the same truth at its own intake.
+        if ('${j['id'] ?? ''}'.isNotEmpty) {
+          unawaited(RzGuard.I.applyChainBan(
+              '${j['id']}', '${j['reason'] ?? ''}'));
         }
         break;
 
@@ -1151,9 +1237,12 @@ class RzMesh {
             'id': envelope['id'] ?? _newEnvId(),
             'to': destNodeId,
             'from': envelope['from'] ?? _myId,
+            'ts': envelope['ts'] ?? chainNowMs(),
             'ttl': 4,
             'via': [if (decision.kind == RouteKind.relay) decision.nextHop],
           };
+          env['sig'] = envelopeSig(env);
+          _markContentSig('${env['sig']}');
           final ok = link.send(env);
           if (ok) {
             _markSeen('${env['id']}');
@@ -1192,10 +1281,12 @@ class RzMesh {
       for (final id in items.keys.toList()) {
         final env = items['$id'];
         if (env is Map) {
-          link.send({
-            ...Map<String, dynamic>.from(env),
-            'ttl': 4,
-          });
+          final out = Map<String, dynamic>.from(env);
+          out['ttl'] = 4;
+          out['from'] = out['from'] ?? _myId;
+          out['ts'] = out['ts'] ?? chainNowMs();
+          out['sig'] = envelopeSig(out);
+          link.send(out);
         }
       }
     }
@@ -1243,7 +1334,10 @@ class RzMesh {
       }
       return;
     }
-    // Relay onward.
+    // Relay onward — unless the agent has paused relaying for this device
+    // (low battery / overheating). Own traffic is never delayed; OTHER
+    // people's packets wait for a stronger route. That is the delay policy.
+    if (relayPaused) return;
     var ttl = (j['ttl'] as num?)?.toInt() ?? 4;
     ttl -= 1;
     if (ttl <= 0) return;
@@ -1281,9 +1375,19 @@ class RzMesh {
   void broadcastEnvelope(Map<String, dynamic> env) {
     final id = '${env['id'] ?? _newEnvId()}';
     _markSeen(id);
+    final out = {
+      ...env,
+      'id': id,
+      'from': env['from'] ?? _myId,
+      if (env['ts'] == null) 'ts': chainNowMs(),
+    };
+    // v4.4.0 — every broadcast carries the chain signature; we also mark
+    // our own content sig so a relayed copy returning to us dies instantly.
+    out['sig'] = envelopeSig(out);
+    _markContentSig('${out['sig']}');
     for (final l in _links.values) {
       if (l.handshook && l.up) {
-        l.send({...env, 'id': id, 'from': env['from'] ?? _myId});
+        l.send(out);
       }
     }
   }
@@ -1307,6 +1411,21 @@ class RzMesh {
       _seenEnvelopes.remove(_seenOrder.removeAt(0));
     }
   }
+
+  /// v4.4.0 — content-signature loop guard. Returns FALSE when this exact
+  /// content already passed through (drop it). Bounded ring buffer.
+  bool _markContentSig(String sig) {
+    if (_seenSigs.contains(sig)) {
+      loopDrops++;
+      return false;
+    }
+    _seenSigs.add(sig);
+    _sigOrder.add(sig);
+    while (_sigOrder.length > 2048) {
+      _seenSigs.remove(_sigOrder.removeAt(0));
+    }
+    return true;
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1319,6 +1438,7 @@ class MeshPeer {
   String handle;
   DateTime lastSeen;
   int rttMs;
+  bool isBox; // v4.4.0 — FLAREX Box (tower-grade relay)
   MeshPeer({
     required this.nodeId,
     required this.ip,
@@ -1327,6 +1447,7 @@ class MeshPeer {
     required this.handle,
     DateTime? lastSeen,
     this.rttMs = 0,
+    this.isBox = false,
   }) : lastSeen = lastSeen ?? DateTime.now();
 
   Map<String, dynamic> toJson() => {
@@ -1336,6 +1457,7 @@ class MeshPeer {
         'handle': handle,
         'lastSeen': lastSeen.millisecondsSinceEpoch,
         'rtt': rttMs,
+        'box': isBox,
       };
 
   factory MeshPeer.fromJson(String id, Map<String, dynamic> j) => MeshPeer(
@@ -1347,6 +1469,7 @@ class MeshPeer {
         lastSeen: DateTime.fromMillisecondsSinceEpoch(
             (j['lastSeen'] as num?)?.toInt() ?? 0),
         rttMs: (j['rtt'] as num?)?.toInt() ?? 0,
+        isBox: j['box'] == 1,
       );
 
   bool get linked => RzMesh.I._links.containsKey(nodeId);

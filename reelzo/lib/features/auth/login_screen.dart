@@ -8,6 +8,7 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/services/rz_vault.dart';
 import '../../providers/auth_providers.dart';
+import '../../providers/settings_providers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/gradient_button.dart';
 import 'splash_screen.dart';

@@ -245,7 +245,7 @@ class _EventsTab extends ConsumerWidget {
                     fontFamily: ReelzoTheme.fontFamily,
                     color: RzColors.textPrimary, fontSize: 13),
                 decoration: const InputDecoration(
-                    hintText: 'Venue or “Online · Reelzo Live”'),
+                    hintText: 'Venue or “Online · FLAREX Live”'),
               ),
               const SizedBox(height: 10),
               // v4.4.0: the category chips were untappable decoration —
@@ -811,7 +811,7 @@ class _FundraisersTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 const Center(
-                  child: Text('Secured payment · Reelzo never takes a cut',
+                  child: Text('Secured payment · FLAREX never takes a cut',
                       style: TextStyle(
                           fontSize: 10, color: RzColors.textTertiary)),
                 ),

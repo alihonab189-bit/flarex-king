@@ -9,6 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../data/services/rz_agent.dart';
 import '../../data/services/rz_chunk_vault.dart';
+import '../../data/services/rz_guard.dart';
 import '../../data/services/rz_id.dart';
 import '../../data/services/rz_mesh.dart';
 import '../../data/services/rz_router.dart';
@@ -54,6 +55,7 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
     final router = RzRouter.I;
     final vault = RzChunkVault.I;
     final agent = RzAgent.I;
+    final guard = RzGuard.I;
     final peers = mesh.peerList;
 
     return Scaffold(
@@ -203,14 +205,42 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  p.name.isEmpty
-                                      ? 'FLAREX peer ${p.nodeId.substring(p.nodeId.length - 4)}'
-                                      : p.name,
-                                  style: const TextStyle(
-                                      color: RzColors.textPrimary,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        p.name.isEmpty
+                                            ? 'FLAREX peer ${p.nodeId.substring(p.nodeId.length - 4)}'
+                                            : p.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: RzColors.textPrimary,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                    // v4.4.0 — FLAREX BOX: tower-grade relay
+                                    // (solar FLAREX Box deployments).
+                                    if (p.isBox) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 1.5),
+                                        decoration: BoxDecoration(
+                                          color: RzColors.accent
+                                              .withValues(alpha: 0.15),
+                                          borderRadius:
+                                              BorderRadius.circular(100),
+                                        ),
+                                        child: Text('BOX',
+                                            style: TextStyle(
+                                                color: RzColors.accent,
+                                                fontSize: 8.5,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.8)),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                                 Text(
                                   '${RzId.pretty(p.nodeId)}  ·  ${p.ip}',
@@ -374,6 +404,111 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                   )
                 else
                   ...agent.decisions.take(4).map((d) => Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(d,
+                            style: TextStyle(
+                                color: RzColors.textTertiary,
+                                fontSize: 10.5,
+                                height: 1.4,
+                                fontFamily: 'monospace')),
+                      )),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── v4.4.0 GUARD & AGENT TELEMETRY ──────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.health_and_safety_outlined,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    const Text('GUARD & DEVICE',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                    const Spacer(),
+                    if (mesh.relayPaused)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: RzColors.warning.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        child: Text('RELAY RESTING',
+                            style: TextStyle(
+                                color: RzColors.warning,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.8)),
+                      )
+                    else
+                      Text('FULL DUTY',
+                          style: TextStyle(
+                              color: RzColors.accent,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _agentStat('BATTERY', '${agent.batteryPct}%'),
+                    const SizedBox(width: 18),
+                    _agentStat('TEMP',
+                        agent.deviceTempC > 0
+                            ? '${agent.deviceTempC.toStringAsFixed(0)}°C'
+                            : '—'),
+                    const SizedBox(width: 18),
+                    _agentStat(
+                        'CHAIN TIME',
+                        agent.chainTimeAdopted ? 'SYNCED' : 'LOCAL'),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  mesh.relayPaused
+                      ? 'The agent paused relay duty (${mesh.relayPauseReason}) — your own traffic flows, the chain routes around this device until it recovers.'
+                      : 'Battery ≥ 20% and temperatures normal — this device serves the chain at full power. Below 20% or above 43°C the agent rests it automatically.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 11, height: 1.45),
+                ),
+                const SizedBox(height: 12),
+                Text('SMART AI FIREWALL',
+                    style: TextStyle(
+                        color: RzColors.textSecondary,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _agentStat('BANS', '${guard.bannedIds.length}'),
+                    const SizedBox(width: 18),
+                    _agentStat('QUARANTINE', '${guard.quarantinedCount}'),
+                    const SizedBox(width: 18),
+                    _agentStat('LOOP DROPS', '${mesh.loopDrops}'),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (guard.decisions.isEmpty)
+                  Text(
+                    'The firewall drops banned/quarantined nodes on sight, counts strikes against flooders and verifies reports — 2 distinct reporters (or 1 severe) ban instantly, chain-wide.',
+                    style: TextStyle(
+                        color: RzColors.textTertiary,
+                        fontSize: 11, height: 1.45),
+                  )
+                else
+                  ...guard.decisions.take(3).map((d) => Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Text(d,
                             style: TextStyle(

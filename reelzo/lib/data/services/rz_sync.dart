@@ -19,7 +19,10 @@ import '../demo/demo_social.dart'
 import 'rz_agent.dart';
 import 'rz_call.dart';
 import 'rz_chunk_vault.dart';
+import 'rz_crypto.dart';
+import 'rz_guard.dart';
 import 'rz_mesh.dart';
+import 'rz_native.dart';
 import 'rz_node_db.dart';
 import 'rz_paths.dart';
 import 'rz_router.dart';
@@ -135,6 +138,12 @@ class RzSync {
     // v4.2.0 — wake the Smart AI Agent. Every device now runs its own
     // autonomous network intelligence (heal / deliver / prefetch / guard).
     RzAgent.I.start();
+    // v4.4.0 GUARD — load persisted bans/quarantines; enforce chain truth.
+    unawaited(RzGuard.I.load());
+    // v4.4.0 CHAIN RUNTIME — the three login permissions (nearby / storage /
+    // battery) plus the persistent "FLAREX DIRECT is running" service.
+    // Ask-dialogs only fire once per install (persisted flag).
+    unawaited(RzNative.ensureChainRuntime());
     _expireTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _expireStale();
     });
@@ -1615,16 +1624,31 @@ class RzSync {
         '${RzDbPaths.nSaves}/$_uid/$postId': collection,
       });
 
-  Future<void> pushReport(String target, String reason, String detail) =>
-      RzNodeDB.I.put(
-          '${RzDbPaths.nReports}/r_${DateTime.now().millisecondsSinceEpoch}',
-          {
-            'by': _uid,
-            'target': target,
-            'reason': reason,
-            'detail': detail,
-            'ts': DateTime.now().millisecondsSinceEpoch
-          });
+  Future<void> pushReport(String target, String reason, String detail) async {
+    await RzNodeDB.I.put(
+        '${RzDbPaths.nReports}/r_${DateTime.now().millisecondsSinceEpoch}',
+        {
+          'by': _uid,
+          'target': target,
+          'reason': reason,
+          'detail': detail,
+          'ts': DateTime.now().millisecondsSinceEpoch
+        });
+    // v4.4.0 SMART REPORT — the Guardian verifies: 2 DISTINCT reporters (or
+    // one severe report) → instant chain-wide ban. Feed my own report in,
+    // then tell every peer so distinct reporters converge chain-wide.
+    unawaited(RzGuard.I.report(
+        targetId: target, reason: reason, reporterId: _uid ?? ''));
+    final env = <String, dynamic>{
+      't': 'guard-report',
+      'target': target,
+      'reason': reason,
+      'by': _uid,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    };
+    env['sig'] = envelopeSig(env);
+    RzMesh.I.broadcastEnvelope(env);
+  }
 
   // ───────────────────────────── MESH INBOUND DELIVERY ──
   Future<void> _deliver(Map<String, dynamic> env) async {
@@ -1632,6 +1656,17 @@ class RzSync {
     final from = '${env['from'] ?? ''}';
     try {
       switch (t) {
+        case 'guard-report':
+          // v4.4.0 — a peer's report joined the chain. The Guardian counts
+          // DISTINCT reporters across devices; two agree → ban everywhere.
+          if ('${env['target'] ?? ''}'.isNotEmpty) {
+            unawaited(RzGuard.I.report(
+              targetId: '${env['target']}',
+              reason: '${env['reason'] ?? ''}',
+              reporterId: '${env['by'] ?? from}',
+            ));
+          }
+          break;
         case 'msg':
           await _deliverChatMessage(env, from);
           break;

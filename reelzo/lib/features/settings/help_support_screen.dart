@@ -7,6 +7,8 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/rz_toast.dart';
 import '../../data/demo/demo_data.dart';
+import '../../models/message_model.dart';
+import '../../models/user_model.dart';
 import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
 import '../../core/router/app_router.dart';
@@ -120,6 +122,7 @@ class HelpSupportScreen extends StatelessWidget {
           const Message(
             id: 'asst_welcome',
             senderId: 'flarex_assistant',
+            type: MessageType.text,
             text:
                 'Hi! I am the FLAREX Assistant on your device. Ask me how calls, '
                 'chats, reels, stories or the storage pool work. For account '

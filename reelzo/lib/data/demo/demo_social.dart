@@ -8,6 +8,7 @@ class AudioRoom {
   final String topic;
   final String hostId;
   final List<String> speakerIds;
+  final Set<String> raisedHands; // v4.4.0 — REAL hand-raise stage control
   final int listeners;
   final bool live;
   final int startsInMins; // for scheduled rooms
@@ -19,6 +20,7 @@ class AudioRoom {
     required this.topic,
     required this.hostId,
     this.speakerIds = const [],
+    this.raisedHands = const {},
     this.listeners = 0,
     this.live = true,
     this.startsInMins = 0,
@@ -31,6 +33,7 @@ class AudioRoom {
         'topic': topic,
         'hostId': hostId,
         'speakerIds': speakerIds,
+        'raisedHands': raisedHands.toList(),
         'listeners': listeners,
         'live': live,
         'startsInMins': startsInMins,
@@ -43,10 +46,35 @@ class AudioRoom {
         topic: j['topic'] as String? ?? '',
         hostId: j['hostId'] as String? ?? '',
         speakerIds: (j['speakerIds'] as List?)?.cast<String>() ?? const [],
+        raisedHands:
+            (j['raisedHands'] as List?)?.cast<String>().toSet() ?? const {},
         listeners: j['listeners'] as int? ?? 0,
         live: (j['live'] as bool?) ?? true,
         startsInMins: j['startsInMins'] as int? ?? 0,
         tags: (j['tags'] as List?)?.cast<String>() ?? const [],
+      );
+
+  AudioRoom copyWith({
+    String? title,
+    String? topic,
+    List<String>? speakerIds,
+    Set<String>? raisedHands,
+    int? listeners,
+    bool? live,
+    int? startsInMins,
+    List<String>? tags,
+  }) =>
+      AudioRoom(
+        id: id,
+        title: title ?? this.title,
+        topic: topic ?? this.topic,
+        hostId: hostId,
+        speakerIds: speakerIds ?? this.speakerIds,
+        raisedHands: raisedHands ?? this.raisedHands,
+        listeners: listeners ?? this.listeners,
+        live: live ?? this.live,
+        startsInMins: startsInMins ?? this.startsInMins,
+        tags: tags ?? this.tags,
       );
 }
 

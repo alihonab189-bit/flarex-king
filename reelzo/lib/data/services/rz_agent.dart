@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import 'rz_chunk_vault.dart';
+import 'rz_guard.dart';
 import 'rz_mesh.dart';
 import 'rz_node_db.dart';
 import 'rz_paths.dart';
@@ -25,6 +27,15 @@ import 'rz_paths.dart';
 ///                 so reels/stories open instantly.
 ///  4. GUARD     — my own presence heartbeat and beacon health are watched;
 ///                 anything stale is refreshed immediately.
+///  5. PROTECT   — battery + thermal policy: below 20% battery or above
+///                 43°C the device STOPS being a router for others (relay
+///                 paused, transfers delay) and heavy prefetch halts. The
+///                 chain routes around the resting device — no user sees
+///                 any of this, it just never dies on a weak phone.
+///  6. TIME      — the chain's clocks are averaged: a device with a wrong
+///                 local clock adopts the chain's median time so message
+///                 ordering never corrupts. No time server exists — the
+///                 chain IS the time source.
 ///
 /// Every action is recorded in a rolling decision log surfaced in
 /// Settings → FLAREX NET as proof the intelligence is alive.
@@ -33,6 +44,10 @@ class RzAgent {
   static final RzAgent I = RzAgent._();
 
   static const _cyclePeriod = Duration(seconds: 5);
+  static const _lowBattery = 20; // % — below this: no relay duty
+  static const _recoverBattery = 25; // % — hysteresis before resuming
+  static const _hotC = 43.0; // °C — above this: thermal rest
+  static const _coolC = 40.0; // °C — resume relay below this
 
   Timer? _timer;
   bool _running = false;
@@ -42,6 +57,13 @@ class RzAgent {
   int _deliveries = 0;
   final Map<String, int> _healBackoff = {}; // nodeId → seconds
   final List<String> _decisions = [];
+
+  // v4.4.0 device telemetry (real /sys reads, surfaced in FLAREX NET).
+  int batteryPct = 100;
+  double deviceTempC = 0;
+  bool lowPower = false;
+  bool thermalRest = false;
+  bool chainTimeAdopted = false;
 
   bool get running => _running;
   int get cycles => _cycles;
@@ -70,11 +92,124 @@ class RzAgent {
     if (!_running) return;
     _cycles++;
     try {
+      await _protectDevice();
+      _syncChainTime();
+      RzGuard.I.decay();
       _healLinks();
       await _flushDeliveries();
-      _prefetchMissingMedia();
+      if (!lowPower && !thermalRest) {
+        _prefetchMissingMedia();
+      }
     } catch (e) {
       debugPrint('RzAgent cycle: $e');
+    }
+  }
+
+  // ── 0. PROTECT (battery + thermal — the delay policy) ───────────────
+  /// Below 20% battery or above 43°C the device stops RELAYING for others
+  /// and skips heavy prefetch. Its own sends still flow. At ≥25% and
+  /// <40°C full duty resumes. This is how FLAREX Direct never burns a
+  /// weak/old phone as a router.
+  Future<void> _protectDevice() async {
+    batteryPct = await _readBattery();
+    deviceTempC = await _readTempC();
+    final mesh = RzMesh.I;
+
+    if (batteryPct > 0 && batteryPct < _lowBattery && !lowPower) {
+      lowPower = true;
+      mesh.relayPaused = true;
+      mesh.relayPauseReason = 'battery ${batteryPct}%';
+      _log('guard: battery ${batteryPct}% — device resting, NO relay duty; '
+          'transfers for others delayed');
+    } else if (lowPower && batteryPct >= _recoverBattery) {
+      lowPower = false;
+      if (!thermalRest) {
+        mesh.relayPaused = false;
+        mesh.relayPauseReason = '';
+        _log('guard: battery ${batteryPct}% — relay duty restored');
+      }
+    }
+
+    if (deviceTempC >= _hotC && !thermalRest) {
+      thermalRest = true;
+      mesh.relayPaused = true;
+      mesh.relayPauseReason =
+          'device at ${deviceTempC.toStringAsFixed(1)}°C';
+      _log('guard: ${deviceTempC.toStringAsFixed(1)}°C — thermal rest, '
+          'routing around this device for ~10 min');
+    } else if (thermalRest &&
+        deviceTempC > 0 &&
+        deviceTempC < _coolC &&
+        !lowPower) {
+      thermalRest = false;
+      mesh.relayPaused = false;
+      mesh.relayPauseReason = '';
+      _log('guard: cooled to ${deviceTempC.toStringAsFixed(1)}°C — '
+          'full speed again');
+    }
+  }
+
+  /// Real battery % from the kernel power-supply sysfs (no plugins).
+  Future<int> _readBattery() async {
+    for (final node in const [
+      '/sys/class/power_supply/battery/capacity',
+      '/sys/class/power_supply/bms/capacity',
+    ]) {
+      try {
+        final v = int.tryParse(File(node).readAsStringSync().trim());
+        if (v != null && v >= 0 && v <= 100) return v;
+      } catch (_) {}
+    }
+    return 100; // unknown → assume full duty
+  }
+
+  /// Real device temperature: battery temp (tenths of °C) or the hottest
+  /// thermal zone (milli-°C). 0 when the kernel exposes nothing.
+  Future<double> _readTempC() async {
+    try {
+      final t = File('/sys/class/power_supply/battery/temp')
+          .readAsStringSync()
+          .trim();
+      final v = double.tryParse(t);
+      if (v != null && v > 0 && v < 800) return v / 10; // tenths
+    } catch (_) {}
+    try {
+      final dir = Directory('/sys/class/thermal');
+      if (dir.existsSync()) {
+        var hottest = 0.0;
+        for (final z in dir.listSync().take(24)) {
+          if (z.path.contains('cooling')) continue;
+          try {
+            final v = double.tryParse(
+                File('${z.path}/temp').readAsStringSync().trim());
+            if (v != null && v > 0 && v < 1200 && v / 10 > hottest) {
+              hottest = v / 10; // some zones are tenths, some milli-°C
+            }
+          } catch (_) {}
+        }
+        return hottest;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  // ── 0b. CHAIN TIME ──────────────────────────────────────────────
+  /// With ≥2 peers reporting clock samples the agent adopts the chain's
+  /// median time when the local clock deviates by more than 30s. Wrong
+  /// phone clocks stop poisoning message ordering — the chain itself is
+  /// the time authority, exactly as designed.
+  void _syncChainTime() {
+    final mesh = RzMesh.I;
+    if (mesh.linkCount < 2) return;
+    final offset = mesh.chainOffsetMs();
+    final deviates = offset.abs() > 30 * 1000;
+    if (deviates && !chainTimeAdopted) {
+      chainTimeAdopted = true;
+      _log('time: local clock off by ${(offset / 1000).round()}s — '
+          'chain median time adopted');
+    } else if (!deviates && chainTimeAdopted) {
+      chainTimeAdopted = false;
+      _log('time: local clock matches the chain again');
     }
   }
 

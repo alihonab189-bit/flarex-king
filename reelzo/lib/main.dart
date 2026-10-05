@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'data/local/rz_store.dart';
 import 'data/services/rz_chunk_vault.dart';
+import 'data/services/rz_guard.dart';
+import 'data/services/rz_mesh.dart';
 import 'data/services/rz_node_db.dart';
 import 'data/services/rz_status.dart';
 import 'data/services/rz_sync.dart';
@@ -48,6 +50,8 @@ Future<void> _bootNet() async {
     await RzNodeDB.I.open(); // own embedded database engine
     await RzChunkVault.I.open(); // 3GB chunked media vault
     await RzStatus.I.initialize();
+    // v4.4.0 GUARD — verified bans spread through the chain via the mesh.
+    RzGuard.wireBroadcast((env) => RzMesh.I.broadcastEnvelope(env));
   } catch (e) {
     debugPrint('bootNet: $e');
   }

@@ -202,6 +202,18 @@ class _Row extends ConsumerWidget {
         return Icons.auto_awesome_rounded;
       case NotificationType.live:
         return Icons.podcasts_rounded;
+      case NotificationType.followAccept:
+        return Icons.how_to_reg_rounded;
+      case NotificationType.marketOrder:
+        return Icons.shopping_bag_rounded;
+      case NotificationType.liveGuestInvite:
+        return Icons.mic_rounded;
+      case NotificationType.collabInvite:
+        return Icons.group_add_rounded;
+      case NotificationType.eventInvite:
+        return Icons.event_rounded;
+      case NotificationType.reminder:
+        return Icons.alarm_rounded;
       case NotificationType.security:
       case NotificationType.loginAlert:
         return Icons.shield_outlined;
@@ -275,6 +287,8 @@ class _Row extends ConsumerWidget {
           case NotificationType.collabInvite:
           case NotificationType.liveGuestInvite:
             context.push('/profile');
+          case NotificationType.marketOrder:
+            context.push('/marketplace');
           case NotificationType.reminder:
             break;
           case NotificationType.live:

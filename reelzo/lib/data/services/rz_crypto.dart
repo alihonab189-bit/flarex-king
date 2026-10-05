@@ -81,3 +81,44 @@ Uint8List sha256Bytes(List<int> msg) {
 /// Hex convenience.
 String sha256Hex(List<int> msg) =>
     base64Encode(sha256Bytes(msg));
+
+// ── v4.4.0 CHAIN SIGNATURES ────────────────────────────────────────────────
+// Every data transfer on FLAREX Direct carries a signature computed over its
+// CONTENT (stable fields only — hop bookkeeping like ttl/via is excluded).
+// Receivers recompute it: a mismatch means the payload was tampered/corrupt
+// on the road; a repeat means the same content already traveled this path —
+// the AI drops it and the loop dies. This is the loop-proofing the mesh
+// routing needed: no A→B→C→A circulation can survive a content signature.
+
+/// Deterministic, sorted-key JSON encoding of any plain Dart value.
+/// Maps are emitted with keys in code-point order; lists keep their order.
+String canonicalJson(dynamic v) {
+  if (v is Map) {
+    final keys = v.keys.map((k) => '$k').toList()..sort();
+    return '{' +
+        [
+          for (final k in keys)
+            '${jsonEncode(k)}:${canonicalJson(v[k])}'
+        ].join(',') +
+        '}';
+  }
+  if (v is List) {
+    return '[' + [for (final e in v) canonicalJson(e)].join(',') + ']';
+  }
+  if (v is num || v is bool || v == null) return jsonEncode(v);
+  return jsonEncode('$v');
+}
+
+/// Hop-volatile fields — they legitimately change as an envelope moves, so
+/// they are NOT part of the content signature.
+const Set<String> sigVolatileFields = {'ttl', 'via', 'sig', 'lk'};
+
+/// The chain signature of an envelope: SHA-256 over its canonical content.
+/// 32 hex chars is plenty — it only has to be collision-proof on a LAN mesh.
+String envelopeSig(Map<dynamic, dynamic> env) {
+  final content = <String, dynamic>{
+    for (final e in env.entries)
+      if (!sigVolatileFields.contains('${e.key}')) '${e.key}': e.value,
+  };
+  return sha256Hex(utf8.encode(canonicalJson(content))).substring(0, 32);
+}

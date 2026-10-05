@@ -7,6 +7,7 @@ import '../../core/utils/formatters.dart';
 import '../../providers/creator_providers.dart';
 import '../../widgets/charts.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/rz_media.dart';
 
 /// Full analytics — follower growth, audience breakdown, active hours.
 class AnalyticsScreen extends ConsumerWidget {

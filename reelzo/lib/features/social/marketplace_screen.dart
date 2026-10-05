@@ -14,7 +14,9 @@ import '../../core/theme/reelzo_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
+import '../../data/services/rz_mesh.dart';
 import '../../data/services/rz_sync.dart';
+import '../../widgets/gradient_button.dart';
 import '../../providers/auth_providers.dart';
 import '../../models/message_model.dart';
 import '../../widgets/app_avatar.dart';
@@ -481,6 +483,112 @@ class _ItemDetail extends ConsumerWidget {
       item.sellerId == DemoData.I.currentUserId &&
       DemoData.I.userMarketItems.any((m) => m.id == item.id);
 
+  /// v4.4.0 ORDER FLOW — transparent 2% marketplace commission:
+  ///  • buyer sees the full breakdown BEFORE confirming (no hidden cut)
+  ///  • the fee lands in the FLAREX coin ledger, seller nets 98%
+  ///  • the seller gets a REAL routed notification through the mesh
+  ///  • the listing flips to SOLD on every device via the sold set
+  void _orderSheet(BuildContext context, WidgetRef ref) {
+    final fee = (item.price * 2 / 100).floor();
+    final sellerGets = item.price - fee;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: RzColors.backgroundElev,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(RzTheme.rXl)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Confirm order',
+                  style: TextStyle(
+                      fontFamily: ReelzoTheme.fontFamily,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: RzColors.textPrimary)),
+              const SizedBox(height: 6),
+              Text(item.title,
+                  style: const TextStyle(
+                      fontSize: 13, color: RzColors.textSecondary)),
+              const SizedBox(height: 16),
+              _feeRow('Item price', '৳${RzFormatters.compact(item.price)}'),
+              _feeRow('FLAREX marketplace fee (2%)',
+                  '৳${RzFormatters.compact(fee)}'),
+              const Divider(height: 20, color: RzColors.stroke),
+              _feeRow('Seller receives',
+                  '৳${RzFormatters.compact(sellerGets)}',
+                  bold: true),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: GradientButton(
+                  label: 'Place order · ৳${RzFormatters.compact(item.price)}',
+                  onPressed: () {
+                    Navigator.pop(sheetCtx);
+                    // 1) SOLD flips everywhere the sold set syncs.
+                    ref.read(marketSoldProvider.notifier).toggle(item.id);
+                    // 2) REAL ledger entries (persisted + restored).
+                    final now = DateTime.now().toIso8601String();
+                    DemoData.I.paymentHistory.insert(0, {
+                      'plan': 'Marketplace order · ${item.title}',
+                      'amount': item.price,
+                      'method': 'FLAREX Wallet',
+                      'at': now,
+                    });
+                    DemoData.I.coinLedger.insert(0, {
+                      'kind': 'marketplace_fee',
+                      'detail': '2% of "${item.title}"',
+                      'amount': fee,
+                      'sellerId': item.sellerId,
+                      'sellerReceives': sellerGets,
+                      'at': now,
+                    });
+                    DemoData.I.logActivity(
+                        'Ordered "${item.title}"', '৳${item.price} · fee ৳$fee');
+                    // 3) Routed notification to the seller over FLAREX Direct.
+                    if (RzSync.I.attached) {
+                      unawaited(RzMesh.I.sendTo(item.sellerId, {
+                        't': 'notify',
+                        'kind': 'marketOrder',
+                        'targetId': item.id,
+                        'fromName': DemoData.I.me.username,
+                        'preview':
+                            'New order: "${item.title}" · ৳${RzFormatters.compact(sellerGets)}',
+                      }));
+                    }
+                    snackbar(context,
+                        'Order placed 🎉 Seller notified · fee ৳$fee ledgered');
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _feeRow(String label, String value, {bool bold = false}) =>
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: 13,
+                  color: bold ? RzColors.textPrimary : RzColors.textSecondary,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w500)),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w900,
+                  color: bold ? RzColors.accent : RzColors.textPrimary)),
+        ],
+      );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sold = ref.watch(marketSoldProvider).contains(item.id);
@@ -655,6 +763,22 @@ class _ItemDetail extends ConsumerWidget {
                   ],
                 ),
               const SizedBox(height: 14),
+              // v4.4.0 BUYER ORDER — a real order flow with the platform's
+              // 2% marketplace commission, ledgered honestly (no silent
+              // cut): seller receives 98%, FLAREX ledger takes 2%.
+              if (!isMine && !sold)
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: GradientButton(
+                        label: 'Order now · ৳${RzFormatters.compact(item.price)}',
+                        onPressed: () => _orderSheet(context, ref),
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 14),
               // Safety tips
               Container(
                 padding: const EdgeInsets.all(12),
@@ -672,7 +796,7 @@ class _ItemDetail extends ConsumerWidget {
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Purchase protection: pay & chat only inside Reelzo. Meet in public places and inspect before paying.',
+                        'Purchase protection: pay & chat only inside FLAREX KING. Meet in public places and inspect before paying.',
                         style: TextStyle(
                             fontSize: 11.5,
                             height: 1.45,

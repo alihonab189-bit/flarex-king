@@ -229,7 +229,9 @@ class _LiveViewerScreenState extends ConsumerState<LiveViewerScreen> {
           // (mine instantly, remote taps via the routed live-heart echo).
           Positioned.fill(
             child: HeartsOverlay(
-              pulse: ref.watch(liveHeartPulseProvider(widget.id)),
+              // The RAW tap stream (provider.stream) — overlay subscribes
+              // itself, so every real heart (mine + remote echo) pulses.
+              pulse: ref.watch(liveHeartPulseProvider(widget.id).stream),
             ),
           ),
 

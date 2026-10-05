@@ -239,7 +239,9 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
         .catchError((_) {}));
   }
 
-  AudioRoom _room() =>
+  /// Null-safe accessor: the live room, the DB copy, or an empty shell —
+  /// so every call site can read the room without null checks.
+  AudioRoom get _activeRoom =>
       _room ??
       _lookup() ??
       const AudioRoom(id: '', title: '', topic: '', hostId: '');
@@ -249,7 +251,7 @@ class _AudioRoomScreenState extends ConsumerState<AudioRoomScreen> {
     // v4.4.0 FIX: the stage was decorative — anyone could talk while the
     // ON STAGE grid lied. The host (and promoted speakers) talk; everyone
     // else RAISES A HAND, which the host sees live and can promote.
-    final room = _room();
+    final room = _activeRoom;
     final me = DemoData.I.currentUserId;
     final isSpeaker = room.hostId == me || room.speakerIds.contains(me);
     if (!isSpeaker) {

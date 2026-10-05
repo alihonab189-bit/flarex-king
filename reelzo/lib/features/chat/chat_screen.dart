@@ -143,6 +143,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         Message(
           id: 'asst_${DateTime.now().millisecondsSinceEpoch}',
           senderId: 'flarex_assistant',
+          type: MessageType.text,
           text: answer,
           minutesAgo: 0,
           status: MessageStatus.read,

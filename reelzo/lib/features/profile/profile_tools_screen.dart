@@ -199,7 +199,7 @@ class _Tool extends StatelessWidget {
   final Color iconColor;
   final String title;
   final String subtitle;
-  final VoidCallback onTap;
+  final VoidCallback? onTap; // nullable → informational rows are inert
   final bool chevron;
 
   const _Tool({
@@ -207,7 +207,7 @@ class _Tool extends StatelessWidget {
     required this.iconColor,
     required this.title,
     required this.subtitle,
-    required this.onTap,
+    this.onTap,
     this.chevron = false,
   });
 

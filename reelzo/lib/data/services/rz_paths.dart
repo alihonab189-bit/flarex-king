@@ -45,4 +45,9 @@ class RzDbPaths {
   static const nVaultManifests = 'vault/manifests'; // chunked media manifests
   static const nMeshPeers = 'mesh/peers'; // last-known peers (persisted)
   static const nMeshOutbox = 'mesh/outbox'; // store-and-forward queue
+  // v4.4.0 GUARD — Smart AI Firewall + report/ban state (all persisted).
+  static const nGuardBanned = 'guard/banned'; // guard/banned/{id} → {reason}
+  static const nGuardReports = 'guard/reports'; // guard/reports/{id} → record
+  static const nGuardQuarantine =
+      'guard/quarantine'; // guard/quarantine/{node} → {until}
 }
