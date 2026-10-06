@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v4.5.1 — FLAREX brand background (matches AppColors.background) -->
+    <color name="rz_dark">#07070D</color>
+</resources>

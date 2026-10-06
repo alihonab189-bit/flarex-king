@@ -907,3 +907,22 @@ Stage Summary:
 - Commits 3d32524 (step 7) + d5058ef (step 8). 0 analyze errors. Version 4.4.0+30.
 - All 19 design points now live in code: signatures ✓ firewall ✓ report/ban ✓ battery/thermal ✓ chain time ✓ foreground service ✓ 3 permissions ✓ 2% commission ✓ Box ✓ decentralized bans ✓ encryption/linkkeys (pre-existing) ✓ chunked reels (pre-existing) ✓ local league (step 4) ✓.
 - NEXT: build + sign FLAREX-KING-v4.4.0.apk, deliver to download/ + public/.
+---
+Task ID: 35
+Agent: main (Super Z)
+Task: "Kisui to Cholsena shudhu matro ami login korte parchi" — diagnose + fix + deliver v4.5.0.
+
+Work Log:
+- ROOT CAUSE FOUND: v4.4.0 shipped DemoData.load() that NEVER loaded the bundled world ("NO bundled fake seeds") AND adoptRealUser() that WIPED every list on login. A lone device (no mesh peers) therefore had: empty feed/reels/stories/live/chat/notifications after login — login was the ONLY working feature. Exactly the user's complaint.
+- FIX 1 (world seed): DemoData.load() restores RzStore; a restored-but-lonely world (<2 users = every existing v4.4.0 install) is HEALED with the bundled community seed; fresh installs get it immediately. Seed ids namespaced (u01→flx_u01) across users/posts/reels/stories/highlights/conversations/lives/notifications because RzSync's merge purges legacy u0* ids every mesh cycle (would have vanished 9/12 members mid-session).
+- FIX 2 (no-wipe): adoptRealUser() now JOINS the living world (upsert + session pointer + starter follows of the 6 biggest accounts so Following feed/stories/reels are alive at second one). Nothing is cleared anymore — own + cached peer content survives every login/logout.
+- FIX 3 (defect #14): RzAvatarSetup pipeline (documents-dir copy + vault upload + user node + profile push); signup form gains "Add profile photo" circle; login screen shows a skippable photo-setup sheet after first sign-in when the account has no photo.
+- FIX 4 (defects #12+#15): tappable "FLAREX Number" chip (copies the 16-digit address) on own + other-user profile cards; search by pure-number query resolves users DIRECTLY by their 16-digit FLAREX Number (identity bypasses private gating, content stays gated).
+- Verified create chooser complete: Post/Reel/Story/Live/Collab + Host audio room + Marketplace all route (defect #13 was a symptom of the empty world).
+- 17th wipe recovery: JDK 21.0.12 + Flutter 3.47.6 + SDK 36 + build-tools 36.0.0 + NDK stub + cross-binutils (LD_LIBRARY_PATH trick) restored; setup_env_v5.sh written (resumable fetch, survives sandbox process kills).
+- DISK WAR 23: engine artifacts trimmed (android-arm64 only), flutter_web_sdk + ios tools removed, gradle transforms nuked post-build, my-project/node_modules (1.2G) deleted — 211MB unstripped build survived 100%-full rootfs twice.
+- BUILD: 0 analyze errors; strip_sign_v450.sh (arm64-only, stub ABIs dropped, STORED repack, zipalign, v1-v4).
+
+Stage Summary:
+- DELIVERED: download/FLAREX-KING-v4.5.0.apk 53.4MB vc31, cert SHA-256 95413b3e… UNCHANGED (in-place update preserves vault/session/data), :3000 page bumped to v4.5.0. Git HEAD 71c1aac. 
+- App is no longer a blank void: every screen has life from first login, own posts/reels/stories persist, 16-digit identity visible + searchable, profile photo settable at login.
