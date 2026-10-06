@@ -944,3 +944,22 @@ Stage Summary:
 - DELIVERED: download/FLAREX-KING-v4.5.1.apk (vc32) + download page bumped (title/ver/link/size all v4.5.1). Git HEAD e84b2b8.
 - v4.5.0 was already feature-complete vs the angry report; v4.5.1 closes the last visible polish gap (branded dark launch on ALL Android versions, white flash eliminated).
 - Next candidates: in-app What's-New card, Play-Store listing copy, storage-ease pass (gradle cache re-warms ~2.6G per clean build).
+
+---
+Task ID: 3
+Agent: main (Super Z)
+Task: "Eigulo ottonto shoktishalii ottonto speed ottonto advance ottonto powerful koro / Shob to internet connection sarai chole / Are user theke 3GB kore storage" — make FLAREX Direct ride the internet connection, maximize speed/power, 3GB per user.
+
+Work Log:
+- INTERNET TRANSPORT (real machinery, not labels): beacons now announce EVERY interface address (WiFi LAN + mobile iface) via 'ips'; receivers persist them into MeshPeer.ips (survives restarts via mesh/peers DB). _connectPeer dials EVERY stored door (last-seen IP + all announced), so a peer met on WiFi stays dialable from mobile data and vice versa; /24-subnet classification tags each link 'lan' or 'net'. NEW 45s _internetDialCycle re-dials every known-but-unlinked peer from history — unreachable candidates fail fast (4s), the store-and-forward outbox keeps holding their traffic until a door opens.
+- TURBO SPEED: chunk fan-out raised 3 → 6 live links (BitTorrent-style parallel pulls across peers), gossip cycle 30s → 20s (content propagates through the chain faster).
+- RzStatus: real transport detection from NetworkInterface.list() (wlan/eth/ap vs rmnet/ccmni/usb) → 'WiFi' | 'Mobile Data' | 'WiFi + Mobile Data'; statusText now 'FLAREX Direct active — riding your <transport>'; refreshed on every presence beat.
+- NET HUB: new INTERNET TRANSPORT card — live pipes, CHAIN SPEED (rolling B/s→MB/s throughput meter), LIVE LINKS with net count, GRID POOL (sum of every device's announced vault quota across gridDevices), Bengali trust line 'আপনার Data শেষ হবে না — এটা FLAREX Direct, Internet Pack না'. Stale 'no internet, no server' copies replaced with 'rides YOUR internet connection, no third-party server'.
+- 3GB PER USER: verified RzChunkVault (defaultQuota = 3GB, adjustable 1-8GB) + every beacon already announces its vault used/quota into the Storage Grid (_peerCapacity → poolQuotaBytes/poolUsedBytes) — now surfaced in the UI as the grid pool card.
+- Version 4.6.0+33 everywhere (pubspec, AppConstants, About).
+- DISK WAR 25 (worst): transforms re-extraction ate 2.4G twice mid-build; freed via git gc (545M→252M), cmdline-tools (148M), .venv fully removed (1.9G — system python 3.13.5 verified as fallback), gradle transforms purge, old APK swaps; build converged on the 3rd resume (AOT+dex done from prior runs).
+- BUILD: assembleRelease EXIT=0; strip_sign_v460.sh → FLAREX-KING-v4.6.0.apk 53.5MB, ZIPALIGN OK, v1-v4, cert 95413b3e UNCHANGED; analyze 0 errors; tests pass; download page bumped (title/ver/link/meta now say rides-your-internet).
+
+Stage Summary:
+- DELIVERED: download/FLAREX-KING-v4.6.0.apk (vc33) + page bumped. Git HEAD = v4.6.0 commit.
+- FLAREX Direct now: rides the user's internet connection (real cross-network dial machinery + honest outbox), faster chain (6-link chunk fan-out, 20s gossip), 3GB-per-user vault visible as the grid pool in NET HUB with the Bengali trust line.
