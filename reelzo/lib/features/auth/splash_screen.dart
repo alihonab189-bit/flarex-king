@@ -128,7 +128,7 @@ class AppTagline {
   static const text = 'Reel. Share. Go Viral.';
 }
 
-/// The Reelzo "R" play-mark logo.
+/// The FLAREX KING brand logo — HFV mark (v4.6.1, matches launcher + splash).
 class _Logo extends StatelessWidget {
   final double size;
 
@@ -140,33 +140,29 @@ class _Logo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: RzColors.brandGradient,
-        borderRadius: BorderRadius.circular(size * 0.28),
+        borderRadius: BorderRadius.circular(size * 0.24),
         boxShadow: [
           BoxShadow(
-            color: RzColors.brandPink.withValues(alpha: 0.5),
+            color: RzColors.brandPink.withValues(alpha: 0.45),
             blurRadius: 40,
             offset: const Offset(0, 14),
           ),
-        ],
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Text('R',
-              style: TextStyle(
-                  fontFamily: ReelzoTheme.fontFamily,
-                  fontSize: size * 0.55,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                  height: 1)),
-          Positioned(
-            right: size * 0.16,
-            bottom: size * 0.16,
-            child: Icon(Icons.play_arrow_rounded,
-                size: size * 0.3, color: Colors.white.withValues(alpha: 0.9)),
+          BoxShadow(
+            color: RzColors.brandViolet.withValues(alpha: 0.30),
+            blurRadius: 60,
+            offset: const Offset(0, 6),
           ),
         ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.24),
+        child: Image.asset(
+          'assets/branding/hfv_logo.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+        ),
       ),
     );
   }
