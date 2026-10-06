@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'rz_node_db.dart';
 import 'rz_paths.dart';
@@ -30,11 +31,55 @@ class RzStatus {
   String? _presenceUid;
   bool _started = false;
 
+  // v4.6.0 INTERNET TRANSPORT — FLAREX Direct rides the user's own
+  // internet connection. This detects WHICH pipes are up right now
+  // (WiFi, mobile data, or both) from the real network interfaces, so
+  // the whole UI can say the truth: the chain runs over YOUR internet.
+  String _transport = '';
+
+  /// 'WiFi' | 'Mobile Data' | 'WiFi + Mobile Data' | '' (unknown yet).
+  String get transportLabel => _transport;
+
+  bool _isLanName(String name) =>
+      name.startsWith('wlan') ||
+      name.startsWith('eth') ||
+      name.startsWith('ap') ||
+      name.startsWith('swlan');
+
+  bool _isDataName(String name) =>
+      name.startsWith('rmnet') ||
+      name.startsWith('ccmni') ||
+      name.startsWith('usb') ||
+      name.startsWith('wwan');
+
+  Future<void> _detectTransport() async {
+    try {
+      var wifi = false, data = false;
+      final ifaces = await NetworkInterface.list(
+          includeLoopback: false, type: InternetAddressType.IPv4);
+      for (final i in ifaces) {
+        if (i.addresses.any((a) =>
+            !a.isLoopback && !a.address.startsWith('169.254'))) {
+          if (_isLanName(i.name)) wifi = true;
+          if (_isDataName(i.name)) data = true;
+        }
+      }
+      _transport = (wifi && data)
+          ? 'WiFi + Mobile Data'
+          : wifi
+              ? 'WiFi'
+              : data
+                  ? 'Mobile Data'
+                  : '';
+    } catch (_) {}
+  }
+
   Future<void> initialize() async {
     if (!_started) {
       await RzNodeDB.I.open();
       _started = true;
       _setStatus(NetStatus.local);
+      unawaited(_detectTransport());
     }
   }
 
@@ -51,6 +96,7 @@ class RzStatus {
     await RzNodeDB.I.put('${RzDbPaths.nPresence}/$uid', {
       'ts': DateTime.now().millisecondsSinceEpoch,
     });
+    unawaited(_detectTransport()); // keep the transport label live
   }
 
   void stopPresence() {
@@ -69,9 +115,13 @@ class RzStatus {
   }
 
   String get statusText => switch (_status) {
-        NetStatus.local => 'FLAREX NET active',
+        NetStatus.local => _transport.isEmpty
+            ? 'FLAREX Direct active'
+            : 'FLAREX Direct active — riding your $_transport',
         NetStatus.offline => 'Local vault only',
-        NetStatus.online => 'FLAREX NET active',
+        NetStatus.online => _transport.isEmpty
+            ? 'FLAREX Direct active'
+            : 'FLAREX Direct active — riding your $_transport',
       };
 }
 

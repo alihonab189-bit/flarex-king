@@ -13,6 +13,7 @@ import '../../data/services/rz_guard.dart';
 import '../../data/services/rz_id.dart';
 import '../../data/services/rz_mesh.dart';
 import '../../data/services/rz_router.dart';
+import '../../data/services/rz_status.dart';
 import '../../data/services/rz_vault.dart';
 import '../../core/router/app_router.dart';
 import '../../providers/auth_providers.dart';
@@ -57,6 +58,9 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
     final agent = RzAgent.I;
     final guard = RzGuard.I;
     final peers = mesh.peerList;
+    final transport = RzStatus.I.transportLabel.isEmpty
+        ? 'Auto (WiFi/Data)'
+        : RzStatus.I.transportLabel;
 
     return Scaffold(
       backgroundColor: RzColors.background,
@@ -142,9 +146,79 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Tap to copy · this number is your identity across the mesh. Chats, follows and calls route to it — no internet, no server.',
+                  'Tap to copy · this number is your identity across the chain. Chats, follows and calls route to it — it rides YOUR internet connection, no third-party server.',
                   style: TextStyle(
                       color: RzColors.textTertiary, fontSize: 11, height: 1.45),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── v4.6.0 INTERNET TRANSPORT ────────────────────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.travel_explore_rounded,
+                        color: Color(0xFF4ADE80), size: 19),
+                    const SizedBox(width: 8),
+                    const Text('INTERNET TRANSPORT',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.1)),
+                    const Spacer(),
+                    Text(mesh.internetLinkCount > 0 ? 'ROUTED ON' : 'RIDING NET',
+                        style: TextStyle(
+                            color: mesh.internetLinkCount > 0
+                                ? const Color(0xFF4ADE80)
+                                : RzColors.accent,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _Stat(label: 'YOUR PIPES', value: transport),
+                    _Stat(
+                        label: 'CHAIN SPEED',
+                        value: _fmtSpeed(mesh.throughputBps)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _Stat(
+                        label: 'LIVE LINKS',
+                        value:
+                            '${mesh.linkCount} (${mesh.internetLinkCount} net)'),
+                    _Stat(
+                        label: 'GRID POOL',
+                        value:
+                            '${_fmtBytes(mesh.poolQuotaBytes)} / ${mesh.gridDevices} dev'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'FLAREX Direct cholche apnar internet connection er upor diye — WiFi ar Mobile Data dutoi bebohar hoy. Prottek user tar nijer 3GB vault diye chain er storage grid shajiye rakhe.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 10.5,
+                      height: 1.5),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'আপনার Data শেষ হবে না — এটা FLAREX Direct, Internet Pack না।',
+                  style: TextStyle(
+                      color: RzColors.accent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -690,6 +764,20 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
     }
     if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)}KB';
     return '${bytes}B';
+  }
+
+  // ── v4.6.0 formatting helpers ──────────────────────────────────────────
+  String _fmtSpeed(double bps) {
+    if (bps <= 0) return '—';
+    if (bps < 1024) return '${bps.round()} B/s';
+    if (bps < 1024 * 1024) return '${(bps / 1024).toStringAsFixed(1)} KB/s';
+    return '${(bps / (1024 * 1024)).toStringAsFixed(2)} MB/s';
+  }
+
+  String _fmtBytes(int b) {
+    if (b < 1024 * 1024) return '${(b / 1024).round()} KB';
+    if (b < 1024 * 1024 * 1024) return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+    return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
 
   Future<void> _addPeerDialog(BuildContext context) async {

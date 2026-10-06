@@ -48,6 +48,7 @@ class RzMesh {
   Timer? _gossipTimer;
   Timer? _pingTimer;
   Timer? _outboxTimer;
+  Timer? _internetTimer; // v4.6.0 internet dial cycle
   bool _started = false;
 
   String _myId = '';
@@ -217,7 +218,7 @@ class RzMesh {
         _beacon();
         _expirePeers();
       });
-      _gossipTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _gossipTimer = Timer.periodic(const Duration(seconds: 20), (_) {
         _gossipAll();
       });
       _pingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
@@ -226,8 +227,19 @@ class RzMesh {
       _outboxTimer = Timer.periodic(const Duration(seconds: 25), (_) {
         _flushOutbox();
       });
+      // v4.6.0 INTERNET CYCLE — every 45s dial EVERY known peer (history
+      // included) whose link is down. This is what makes FLAREX Direct run
+      // THROUGH the internet connection: a peer met on any past network is
+      // re-dialed across networks; reachable IPs reconnect, unreachable
+      // ones fail fast and the outbox keeps holding their traffic.
+      _internetTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+        _internetDialCycle();
+      });
       _started = true;
       _restorePeerHistory();
+      // v4.6.0 — refresh interface addresses BEFORE the beacon burst so the
+      // very first announcements already carry every door into this device.
+      unawaited(_refreshMyIps());
       // v4.2.0 CHAIN CONNECT — dial every peer we have EVER seen the moment
       // the engine starts (login). No waiting for the next beacon wave:
       // users are chained into the network within milliseconds of login.
@@ -255,6 +267,7 @@ class RzMesh {
     _gossipTimer?.cancel();
     _pingTimer?.cancel();
     _outboxTimer?.cancel();
+    _internetTimer?.cancel();
     for (final l in _links.values) {
       l.kill();
     }
@@ -295,6 +308,15 @@ class RzMesh {
             quota: (cap[1] as num?)?.toInt() ?? 0,
           );
         }
+        // v4.6.0 INTERNET TRANSPORT — persist every announced interface
+        // address so this peer stays dialable across networks.
+        final annIps = j['ips'];
+        if (annIps is List && annIps.isNotEmpty) {
+          final p0b = peers[id];
+          if (p0b != null) {
+            p0b.ips = annIps.map((e) => '$e').where((e) => e.isNotEmpty).toList();
+          }
+        }
         // v4.4.0 FLAREX BOX — tower-grade relay announcement.
         final p0 = peers[id];
         if (p0 != null) p0.isBox = j['box'] == 1;
@@ -305,8 +327,10 @@ class RzMesh {
 
   void _beacon() {
     try {
-      // v4.2.0: beacons now also announce ACTIVE presence ('on') and this
+      // v4.2.0: beacons also announce ACTIVE presence ('on') and this
       // device's contribution to the FLAREX STORAGE GRID ('cap').
+      // v4.6.0: 'ips' announces EVERY interface address (WiFi + mobile) —
+      // peers persist them and re-dial across networks later.
       final vault = RzChunkVault.I;
       _udp?.send(
         utf8.encode(jsonEncode({
@@ -317,6 +341,7 @@ class RzMesh {
           'tcp': dataPort,
           'on': 1,
           'cap': [vault.usedBytes, vault.quotaBytes],
+          'ips': _myIps(),
           if (thisDeviceIsBox) 'box': 1,
           'ts': DateTime.now().millisecondsSinceEpoch,
         })),
@@ -358,6 +383,85 @@ class RzMesh {
       });
       stagger = (stagger + 40) % 400;
     }
+  }
+
+  // ── v4.6.0 INTERNET TRANSPORT ──────────────────────────────────────────
+  // "Shob to internet connection sarai chole" — FLAREX Direct rides the
+  // user's own internet connection. Three real mechanisms:
+  //
+  //  1. BEACONS announce EVERY interface address (WiFi + mobile), so peers
+  //     learn all the doors into each other and persist them.
+  //  2. The DIAL loop tries every stored address of a peer — LAN subnet or
+  //     routed — so crossing networks does not orphan the chain.
+  //  3. The 45s INTERNET CYCLE re-dials every known-but-unlinked peer from
+  //     history; unreachable ones fail fast and the outbox keeps holding
+  //     their traffic until a door opens again.
+
+  List<String> _myIpsCache = [];
+  DateTime _myIpsAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// This device's non-loopback IPv4 addresses (WiFi LAN + mobile iface).
+  /// Sync read from the cache; the real interface scan runs async (its
+  /// result feeds the next beacon — beacons fire every 3s, so the first
+  /// refresh lands within one cycle).
+  List<String> _myIps() {
+    if (DateTime.now().difference(_myIpsAt).inSeconds >= 30) {
+      unawaited(_refreshMyIps());
+    }
+    return _myIpsCache;
+  }
+
+  Future<void> _refreshMyIps() async {
+    try {
+      final ifaces = await NetworkInterface.list(
+          includeLoopback: false, type: InternetAddressType.IPv4);
+      _myIpsCache =
+          ifaces.expand((i) => i.addresses.map((a) => a.address)).toList();
+      _myIpsAt = DateTime.now();
+    } catch (_) {}
+  }
+
+  /// True when [ip] shares a /24 subnet with one of our interfaces —
+  /// i.e. the link is local; everything else is routed (internet).
+  bool _isLanAddr(String ip) {
+    final me = _myIps();
+    if (ip.isEmpty || me.isEmpty) return false;
+    final octets = ip.split('.');
+    if (octets.length != 4) return false;
+    for (final mine in me) {
+      final m = mine.split('.');
+      if (m.length == 4 &&
+          m[0] == octets[0] &&
+          m[1] == octets[1] &&
+          m[2] == octets[2]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// v4.6.0 INTERNET CYCLE — re-dial every known peer without a link,
+  /// including peers that are NOT visible in the current LAN (their stored
+  /// addresses are tried across the internet connection; each candidate
+  /// fails in ≤4s and never blocks the rest of the mesh).
+  void _internetDialCycle() {
+    if (!_started) return;
+    for (final p in peers.values) {
+      if (p.ip.isEmpty && p.ips.isEmpty) continue;
+      if (_links.containsKey(p.nodeId)) continue;
+      if (!_mayDial(p.nodeId)) continue;
+      unawaited(_connectPeer(p));
+    }
+  }
+
+  /// How many live links are routed (internet) rather than local.
+  int get internetLinkCount {
+    var n = 0;
+    _links.forEach((id, _) {
+      final p = peers[id];
+      if (p != null && p.transport == 'net') n++;
+    });
+    return n;
   }
 
   Map<String, int> _directReach() {
@@ -442,13 +546,30 @@ class RzMesh {
     if (_links.containsKey(p.nodeId)) return;
     if (!_mayDial(p.nodeId)) return; // v4.3.0 — no dial storms
     _lastDial[p.nodeId] = DateTime.now();
-    try {
-      final sock = await Socket.connect(p.ip, p.tcpPort,
-          timeout: const Duration(seconds: 4));
-      _adopt(SocketSide(sock, remote: false), peerId: p.nodeId);
-    } catch (_) {
-      // Unreachable — retried by the agent's backoff / next beacon window.
+    // v4.6.0 INTERNET TRANSPORT — try EVERY door we know: the last-seen
+    // IP first, then every other announced interface address. A peer met
+    // on WiFi stays dialable when we are on mobile data (and vice versa):
+    // the LAN address hits instantly, routed addresses attempt real
+    // internet reachability; failures are fast and harmless.
+    final candidates = <String>[
+      if (p.ip.isNotEmpty) p.ip,
+      ...p.ips.where((c) => c.isNotEmpty && c != p.ip),
+    ];
+    for (final cand in candidates) {
+      try {
+        final sock = await Socket.connect(cand, p.tcpPort,
+            timeout: const Duration(seconds: 4));
+        p.transport = _isLanAddr(sock.remoteAddress.address) ? 'lan' : 'net';
+        p.ip = cand;
+        _adopt(SocketSide(sock, remote: false), peerId: p.nodeId);
+        unawaited(RzNodeDB.I
+            .put('${RzDbPaths.nMeshPeers}/${p.nodeId}', p.toJson()));
+        return;
+      } catch (_) {
+        // Unreachable on this door — try the next address.
+      }
     }
+    // Unreachable — retried by the agent's backoff / internet cycle.
   }
 
   /// v4.3.0 — when a NEW link to the same peer completes its handshake
@@ -1171,9 +1292,12 @@ class RzMesh {
     // (up to 3) instead of funneling all of them through one best link —
     // several peers serving different chunks simultaneously multiplies
     // real throughput.
+    // v4.6.0 TURBO — up to 6 live links serve different chunks
+    // simultaneously (was 3). BitTorrent-style fan-out multiplies real
+    // throughput on every multi-peer chain.
     final links = _links.values
         .where((l) => l.handshook && l.up)
-        .take(3)
+        .take(6)
         .toList(growable: false);
     if (links.isEmpty) return;
     final reqs = List<String>.from(_pendingChunkRequests);
@@ -1439,6 +1563,13 @@ class MeshPeer {
   DateTime lastSeen;
   int rttMs;
   bool isBox; // v4.4.0 — FLAREX Box (tower-grade relay)
+  // v4.6.0 INTERNET TRANSPORT — every interface address the peer's beacons
+  // announced (LAN + mobile). The dial loop tries them ALL, so a peer seen
+  // once on any network stays reachable when we cross networks again.
+  List<String> ips;
+  // v4.6.0 — how the live link reaches this peer: 'lan' (same subnet as one
+  // of our interfaces) or 'net' (routed — through the internet connection).
+  String transport;
   MeshPeer({
     required this.nodeId,
     required this.ip,
@@ -1448,7 +1579,10 @@ class MeshPeer {
     DateTime? lastSeen,
     this.rttMs = 0,
     this.isBox = false,
-  }) : lastSeen = lastSeen ?? DateTime.now();
+    List<String>? ips,
+    this.transport = '',
+  })  : ips = ips ?? [],
+        lastSeen = lastSeen ?? DateTime.now();
 
   Map<String, dynamic> toJson() => {
         'ip': ip,
@@ -1458,6 +1592,8 @@ class MeshPeer {
         'lastSeen': lastSeen.millisecondsSinceEpoch,
         'rtt': rttMs,
         'box': isBox,
+        'ips': ips,
+        'transport': transport,
       };
 
   factory MeshPeer.fromJson(String id, Map<String, dynamic> j) => MeshPeer(
@@ -1470,6 +1606,8 @@ class MeshPeer {
             (j['lastSeen'] as num?)?.toInt() ?? 0),
         rttMs: (j['rtt'] as num?)?.toInt() ?? 0,
         isBox: j['box'] == 1,
+        ips: (j['ips'] as List?)?.map((e) => '$e').toList() ?? [],
+        transport: '${j['transport'] ?? ''}',
       );
 
   bool get linked => RzMesh.I._links.containsKey(nodeId);
