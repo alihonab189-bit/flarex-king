@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../data/demo/demo_data.dart';
 import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_paths.dart';
 import '../../data/services/rz_sync.dart';
 import '../../widgets/app_avatar.dart';
 import '../theme/app_colors.dart';
@@ -127,7 +128,7 @@ class RzAvatarSetup {
                           final nav = Navigator.of(ctx);
                           await applyToCurrentUser(f);
                           busy = false;
-                          if (nav.canPop) nav.pop();
+                          if (nav.canPop()) nav.pop();
                         },
                   child: Stack(
                     alignment: Alignment.bottomRight,

@@ -377,6 +377,7 @@ class DemoData {
           id: 'flx_ads',
           username: 'flarex_ads',
           name: 'FLAREX KING Ads',
+          avatar: '',
           verified: true,
           followers: 1000000,
         ));
