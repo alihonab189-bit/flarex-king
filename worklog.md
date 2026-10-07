@@ -986,3 +986,23 @@ Stage Summary:
 - DELIVERED: download/FLAREX-KING-v4.6.2.apk (vc35) + page/public sync.
 - CROSS-USER VISIBILITY now guaranteed on every surface: posts/reels/stories (already reactive) + live/rooms/market (fixed) — remote content appears the moment the mesh lands it, viewer counts real, no restart needed.
 - Next candidates: FLAREX Direct 19-point hardening (battery-aware routing, firewall, clock sync), RzVault real 3GB provisioning UX, Play Store listing copy.
+
+---
+Task ID: 6
+Agent: main (Super Z)
+Task: "Ja ja baki ase shob koro" — finish the remaining queued demands: (a) FLAREX Direct hardening leftovers, (b) RzVault must ACTUALLY take 3GB storage. Delivered as v4.6.3+36.
+
+Work Log:
+- AUDIT: v4.6.2 (cross-user visibility) already at HEAD. Remaining gaps identified: (1) RzChunkVault never reserved real disk space (quota was an accounting ceiling only — "RzVault must actually take 3GB" unfulfilled); (2) the ratified ₹60/3GB storage model had NO user-facing surface; (3) FLAREX Box beacon plumbing (isBox announce/parse, preferred-relay flag) existed since v4.4.0 but zero UI. Marketplace 2% fee + Report→Verify→Ban + battery/thermal rest + chain clock sync + foreground service verified ALREADY REAL (no blind rebuilds).
+- REAL 3GB RESERVE: RzChunkVault.provision() — writes vault.pool as REAL bytes (8MB blocks, 64KB Random.secure seed pattern, FileMode.append sink, flushSync at end), StatFs free-space gate (quota−current+512MB headroom) with honest Bengali refusal, onProgress callback, byte-verify (file length must equal quota, else honest partial error + state persisted). Pool re-indexed from the FILE in open() (_indexPool — the disk is the truth), persisted vault/poolBytes. releasePool() deletes + persists 0. setQuota truncates an oversized reserve. wipeAll releases the reserve (delete-account gives the 3GB back). bytesOnDisk = chunks + pool.
+- NATIVE: MainActivity.kt "freeBytes" (android.os.StatFs on filesDir → availableBytes), RzNative.freeBytes() bridge (-1 fail-safe for non-Android).
+- NET HUB: MEDIA VAULT card got the live reserve row (RESERVED — verified bytes on disk / honest not-provisioned) + Reserve N GB button (progress dialog, ValueListenableBuilder, PopScope canPop:false) + Release reserve (confirm dialog, danger color). New STORAGE PLAN card (₹60/3GB badge, 3GB free base, YOUR QUOTA/FREE BASE/TOP-UP stats, Top up +3GB · ₹60 → RzUpi.pay honest-refusal path → confirmPaid → setQuota(+3GB) + receipt in vault/ledger (new RzDbPaths.nLedger), Bengali trust line). New FLAREX BOX NETWORK card (phase 1 LIVE / 2 ROLLING OUT / 3 PLANNED, live box count from peerList.isBox, this-device-is-box line).
+- v4.6.3+36 everywhere (pubspec, AppConstants, About). Footer updated to v4.6.
+- 20th SANDBOX WIKE equivalent + DISK WAR 28: disk hit 100% mid-build TWICE (transforms 2.4G regrowth + full build dir 941M; first failure = 'Failed to create transform directory', second = friendPathsSet kotlin error from half-extracted transforms). Recovered: GradleDaemon killed before purges (DW26 lesson), transforms+build purged, cmdline-tools 148M + platform-tools 22M purged, pub_evict.py lockfile-driven eviction (143M), engine profile variants purged (~25M, flutter re-materializes on demand — harmless). Clean build attempt 1 timed out at 10 min (resume protocol), attempt 2 LANDED (213.2MB pre-strip, 249.8s). Transforms purged ONLY AFTER build landed (DW27 lesson) to give signing 2.5G headroom.
+- BUILD: strip_sign_v463.sh → FLAREX-KING-v4.6.3.apk 55.0MB, vc36 v4.6.3, ZIPALIGN OK, v1–v4, cert SHA-256 95413b3e…67 UNCHANGED (in-place update safe). analyze 0 errors (338 pre-existing infos/warnings), flutter test PASS. Page bumped (title/ver/link/md5 00b32dceaa9b5b5854f80e8f2933ef4a), public copy swapped (v4.6.2 removed), python :3000 server verified (page 200, APK range 206). Committed cac74d8.
+
+Stage Summary:
+- DELIVERED: download/FLAREX-KING-v4.6.3.apk (vc36) + page/public sync + git cac74d8.
+- RzVault NOW REALLY TAKES 3GB: one tap in NET HUB reserves the full quota as real verified bytes on the device; release gives it back; the grid pool counts real reserves, not promises.
+- ₹60/3GB plan + FLAREX Box roadmap now visible to users (19-point spec items #2 and #4/#16 surfaced).
+- Next candidates: merchant VPA config to switch the ₹60 top-up live; FLAREX Box hardware rollout; Play Store listing copy.
