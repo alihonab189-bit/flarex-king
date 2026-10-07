@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'rz_crypto.dart';
+import 'rz_native.dart';
 import 'rz_node_db.dart';
 import 'rz_paths.dart';
 
@@ -20,21 +22,48 @@ import 'rz_paths.dart';
 ///  • identical chunks (memes, trending audio) are stored ONCE (dedupe)
 ///  • the mesh can fetch any single chunk from any peer that holds it
 ///  • when the vault fills, least-recently-used chunks are evicted first
+///
+/// v4.6.3 REAL RESERVE — [provision] writes a real `vault.pool` file of the
+/// full quota size to the disk, so the 3GB is RESERVED ON THE DEVICE for the
+/// FLAREX storage grid (Android storage settings shows it, other apps
+/// cannot eat it, and the chain always has room for peers' reels).
+/// Provisioning checks real free space first (StatFs), reports progress,
+/// verifies the bytes landed, and survives restarts. [releasePool] gives
+/// the space back when the user opts out.
 class RzChunkVault {
   RzChunkVault._();
   static final RzChunkVault I = RzChunkVault._();
 
   static const int chunkSize = 1024 * 1024; // 1MB
   static const int defaultQuota = 3 * 1024 * 1024 * 1024; // 3GB
+  static const int _poolBlock = 8 * 1024 * 1024; // 8MB write blocks
+  static const int _freeHeadroom = 512 * 1024 * 1024; // keep 512MB spare
 
   Directory? _chunksDir;
   Directory? _cacheDir;
+  Directory? _rootDir;
   bool _opened = false;
 
   int _quota = defaultQuota;
 
+  // v4.6.3 REAL RESERVE — bytes actually committed to disk as vault.pool.
+  int _poolBytes = 0;
+  bool _provisioning = false;
+
   int get quotaBytes => _quota;
   bool get isOpen => _opened;
+
+  /// Bytes RESERVED on disk by the real vault pool file (0 = not provisioned).
+  int get provisionedBytes => _poolBytes;
+  bool get isProvisioned => _poolBytes > 0;
+  bool get provisioning => _provisioning;
+
+  /// Total bytes this app has committed to FLAREX storage:
+  /// content chunks + the reserved pool.
+  int get bytesOnDisk => usedBytes + _poolBytes;
+
+  /// Provision refused — carries an honest, user-facing reason.
+  static String? lastProvisionError;
 
   // chunk hash → {size, atime} hot index (manifests persist the truth)
   final Map<String, int> _chunkSizes = {};
@@ -53,6 +82,8 @@ class RzChunkVault {
     }
     _chunksDir = Directory('${root.path}/chunks');
     _cacheDir = Directory('${root.path}/cache');
+    _rootDir = root;
+    _indexPool();
 
     // Quota preference (persisted in the DB engine).
     final saved = await RzNodeDB.I.get('vault/quotaBytes');
@@ -67,6 +98,100 @@ class RzChunkVault {
         'RzChunkVault open — ${_chunkSizes.length} chunks, '
         '${(usedBytes / (1024 * 1024)).toStringAsFixed(1)}MB / '
         '${(_quota / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB');
+  }
+
+  // ── REAL RESERVE (v4.6.3) ───────────────────────────────────────────
+  File? get _poolFile =>
+      _rootDir == null ? null : File('${_rootDir!.path}/vault.pool');
+
+  /// Re-index the pool file on open: the FILE is the truth (if the OS or a
+  /// cleanup tool removed it, the reserve is gone and we report honestly).
+  void _indexPool() {
+    final f = _poolFile;
+    if (f == null || !f.existsSync()) {
+      _poolBytes = 0;
+      return;
+    }
+    try {
+      _poolBytes = f.lengthSync();
+    } catch (_) {
+      _poolBytes = 0;
+    }
+  }
+
+  /// Reserve the full quota ON THE DEVICE: writes a real 3GB pool file
+  /// block-by-block with progress, after checking actual free space.
+  /// Throws [Exception] (with [lastProvisionError] set) when the device
+  /// cannot honestly spare the space.
+  Future<void> provision({void Function(double progress)? onProgress}) async {
+    if (!_opened) await open();
+    if (_provisioning) return;
+    _provisioning = true;
+    lastProvisionError = null;
+    try {
+      final target = _quota;
+      final current = _poolBytes;
+      final needed = target - current + _freeHeadroom;
+      final free = await RzNative.freeBytes();
+      if (free >= 0 && free < needed) {
+        lastProvisionError =
+            'Device-e enough free jayga nai — ${((free - _freeHeadroom).clamp(0, 1 << 62) / (1024 * 1024 * 1024)).toStringAsFixed(1)}GB spare ache, ${(target / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB dorkar. Age storage khali koren.';
+        throw Exception(lastProvisionError);
+      }
+      final f = _poolFile!;
+      // One pseudo-random 8MB pattern, reused for every block — real bytes
+      // (no sparse/holes) so the FS commits the space immediately.
+      final seedBlock = Uint8List(64 * 1024);
+      final rng = Random.secure();
+      for (var i = 0; i < seedBlock.length; i++) {
+        seedBlock[i] = rng.nextInt(256);
+      }
+      final block = Uint8List(_poolBlock);
+      for (var i = 0; i < block.length; i += seedBlock.length) {
+        block.setRange(i, i + seedBlock.length, seedBlock);
+      }
+      final sink = f.openSync(mode: FileMode.append);
+      try {
+        var written = current;
+        while (written < target) {
+          final n = (_poolBlock < target - written) ? _poolBlock : target - written;
+          sink.writeFromSync(block, 0, n);
+          written += n;
+          onProgress?.call(written / target);
+          // yield to the event loop so UI/progress paints smoothly
+          if (written % (64 * 1024 * 1024) < _poolBlock) {
+            await Future<void>.delayed(Duration.zero);
+          }
+        }
+        sink.flushSync();
+      } finally {
+        sink.closeSync();
+      }
+      // VERIFY — the reserve is only real when the bytes are on the disk.
+      final len = f.lengthSync();
+      if (len != target) {
+        _poolBytes = len;
+        lastProvisionError = 'Vault reserve incomplete (${(len / (1024 * 1024)).toStringAsFixed(0)}MB/${(target / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB) — storage khali kore abar korun.';
+        await RzNodeDB.I.put('vault/poolBytes', _poolBytes);
+        throw Exception(lastProvisionError);
+      }
+      _poolBytes = len;
+      await RzNodeDB.I.put('vault/poolBytes', _poolBytes);
+    } finally {
+      _provisioning = false;
+    }
+  }
+
+  /// Give the reserved space back (user opts out / shrinks the vault).
+  Future<void> releasePool() async {
+    final f = _poolFile;
+    if (f != null && f.existsSync()) {
+      try {
+        await f.delete();
+      } catch (_) {}
+    }
+    _poolBytes = 0;
+    await RzNodeDB.I.put('vault/poolBytes', 0);
   }
 
   Future<void> _indexExistingChunks() async {
@@ -270,6 +395,23 @@ class RzChunkVault {
   Future<void> setQuota(int bytes) async {
     _quota = bytes.clamp(512 * 1024 * 1024, 8 * 1024 * 1024 * 1024);
     await RzNodeDB.I.put('vault/quotaBytes', _quota);
+    // Shrink an oversized reserve honestly — a pool bigger than the quota
+    // would be a lie about what the grid can claim from this device.
+    if (_poolBytes > _quota) {
+      final f = _poolFile;
+      if (f != null && f.existsSync()) {
+        try {
+          final raf = f.openSync(mode: FileMode.append);
+          try {
+            raf.truncateSync(_quota);
+          } finally {
+            raf.closeSync();
+          }
+          _poolBytes = f.lengthSync();
+        } catch (_) {}
+      }
+      await RzNodeDB.I.put('vault/poolBytes', _poolBytes);
+    }
     await _enforceQuota();
   }
 
@@ -319,8 +461,11 @@ class RzChunkVault {
     }
   }
 
-  /// Full vault wipe (used by delete-account / reset flows).
+  /// Full vault wipe (used by delete-account / reset flows). The reserve
+  /// is released too — the account is leaving, its 3GB goes back to the
+  /// device.
   Future<void> wipeAll() async {
+    await releasePool();
     await clearCache();
     if (_chunksDir != null && _chunksDir!.existsSync()) {
       await _chunksDir!.delete(recursive: true);

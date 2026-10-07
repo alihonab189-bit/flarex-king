@@ -39,6 +39,13 @@ class MainActivity : FlutterActivity() {
                     result.success(
                         pm.isIgnoringBatteryOptimizations(packageName))
                 }
+                "freeBytes" -> {
+                    // Real free bytes on the app storage volume — the vault
+                    // provisioning refuses to claim space the device does
+                    // not have (honest storage, never fake a 3GB claim).
+                    val st = android.os.StatFs(filesDir.absolutePath)
+                    result.success(st.availableBytes)
+                }
                 "batteryIgnore" -> {
                     // One-tap system dialog: "Allow app to always run in
                     // background?" — requested once at login.

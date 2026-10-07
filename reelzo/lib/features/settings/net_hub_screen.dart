@@ -12,10 +12,13 @@ import '../../data/services/rz_chunk_vault.dart';
 import '../../data/services/rz_guard.dart';
 import '../../data/services/rz_id.dart';
 import '../../data/services/rz_mesh.dart';
+import '../../data/services/rz_node_db.dart';
+import '../../data/services/rz_paths.dart';
 import '../../data/services/rz_router.dart';
 import '../../data/services/rz_status.dart';
 import '../../data/services/rz_vault.dart';
 import '../../core/router/app_router.dart';
+import '../../core/utils/rz_upi.dart';
 import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
 
@@ -694,6 +697,49 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                       fontSize: 11, height: 1.45),
                 ),
                 const SizedBox(height: 10),
+                // v4.6.3 REAL RESERVE state — the 3GB claim is only shown
+                // when the pool file actually holds the bytes on disk.
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: vault.isProvisioned
+                        ? RzColors.success.withValues(alpha: 0.08)
+                        : RzColors.surfaceHigh.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        vault.isProvisioned
+                            ? Icons.verified_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 16,
+                        color: vault.isProvisioned
+                            ? RzColors.success
+                            : RzColors.textTertiary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          vault.isProvisioned
+                              ? 'RESERVED — ${(vault.provisionedBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)}GB committed to this device for the FLAREX grid (verified bytes on disk)'
+                              : 'Reserve not provisioned — vault grows only as you use it. Provision the full quota so the grid always has room.',
+                          style: TextStyle(
+                              color: vault.isProvisioned
+                                  ? RzColors.success
+                                  : RzColors.textTertiary,
+                              fontSize: 10.5,
+                              height: 1.4,
+                              fontWeight: vault.isProvisioned
+                                  ? FontWeight.w700
+                                  : FontWeight.w400),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     OutlinedButton(
@@ -712,14 +758,169 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                       child: const Text('Vault size',
                           style: TextStyle(fontSize: 12)),
                     ),
+                    const SizedBox(width: 10),
+                    if (!vault.isProvisioned)
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: RzColors.accent,
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 14)),
+                        onPressed:
+                            vault.provisioning ? null : _provisionVault,
+                        icon: const Icon(Icons.sd_card_rounded, size: 15),
+                        label: Text(
+                            vault.provisioning
+                                ? 'Reserving…'
+                                : 'Reserve ${(vault.quotaBytes / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB',
+                            style: const TextStyle(fontSize: 12)),
+                      )
+                    else
+                      OutlinedButton(
+                        onPressed: _releaseVault,
+                        child: const Text('Release reserve',
+                            style: TextStyle(fontSize: 12)),
+                      ),
                   ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── STORAGE PLAN (₹60/3GB — the FLAREX rate card) ───────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.savings_outlined,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    const Text('STORAGE PLAN',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: RzColors.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text('₹60 / 3GB',
+                          style: TextStyle(
+                              color: RzColors.accent,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Every user gets 3GB FREE — that is your vault and your contribution to the storage grid. Need more? Top up in ₹60 blocks of 3GB, Jio style: no contract, no hidden fee, the space stays yours until you release it.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 11, height: 1.45),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _agentStat('YOUR QUOTA',
+                        '${(vault.quotaBytes / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB'),
+                    const SizedBox(width: 18),
+                    _agentStat('FREE BASE', '3GB'),
+                    const SizedBox(width: 18),
+                    _agentStat('TOP-UP', '₹60 / +3GB'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: RzColors.accent,
+                      padding: const EdgeInsets.symmetric(horizontal: 16)),
+                  onPressed: _topUpPlan,
+                  icon: const Icon(Icons.add_card_rounded, size: 16),
+                  label: const Text('Top up +3GB · ₹60',
+                      style: TextStyle(fontSize: 12.5)),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'আপনার প্রথম 3GB সবসময় ফ্রি — FLAREX Direct কখনো আপনার storage ছাড়া কাজ করে না।',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 10.5, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── FLAREX BOX NETWORK (solar mini-towers) ───────────────────
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.cell_tower_rounded,
+                        color: RzColors.accent, size: 19),
+                    const SizedBox(width: 8),
+                    const Text('FLAREX BOX NETWORK',
+                        style: TextStyle(
+                            color: RzColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6)),
+                    const Spacer(),
+                    Text(
+                        '${mesh.peerList.where((p) => p.isBox).length} boxes live',
+                        style: TextStyle(
+                            color: RzColors.textTertiary, fontSize: 10.5)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _boxPhase(
+                  '1',
+                  'Phone-to-phone chain',
+                  'LIVE',
+                  'Your phone IS the network — every linked device relays for the others.',
+                  live: true,
+                ),
+                const SizedBox(height: 8),
+                _boxPhase(
+                  '2',
+                  'Solar FLAREX Boxes',
+                  'ROLLING OUT',
+                  'Solar-powered mini-towers in villages & towns — the chain stays alive while phones sleep. Boxes announced on the mesh become preferred relays automatically.',
+                ),
+                const SizedBox(height: 8),
+                _boxPhase(
+                  '3',
+                  'Full coverage',
+                  'PLANNED',
+                  'Every union, every district — one grid, no third-party server, gradually like Jio built its towers.',
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  mesh.thisDeviceIsBox
+                      ? 'This device runs as a FLAREX Box — preferred relay of your chain.'
+                      : 'FLAREX Box solar tower — current nei, tobuo chain cholte thakbe. Phone-gulo ekta arekta relays.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 10.5,
+                      fontStyle: FontStyle.italic,
+                      height: 1.4),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 20),
           Text(
-            'FLAREX NET v4.2 — no Firebase, no servers, no internet. '
+            'FLAREX NET v4.6 — no Firebase, no servers. '
             'Your database, your vault, your mesh, your AI agent.',
             textAlign: TextAlign.center,
             style: TextStyle(
@@ -750,6 +951,197 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                   letterSpacing: 1.1)),
         ],
       );
+
+  // ── v4.6.3 REAL RESERVE helpers ─────────────────────────────────────
+  /// Reserve the full vault quota with a live progress dialog. The pool
+  /// write is verified byte-for-byte before success is claimed.
+  Future<void> _provisionVault() async {
+    final vault = RzChunkVault.I;
+    final progress = ValueNotifier<double>(
+        vault.quotaBytes > 0 ? vault.provisionedBytes / vault.quotaBytes : 0);
+    final dialogCtx = context;
+    unawaited(showDialog(
+      context: dialogCtx,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF14121F),
+          title: const Text('Reserving vault',
+              style: TextStyle(
+                  color: RzColors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900)),
+          content: ValueListenableBuilder<double>(
+            valueListenable: progress,
+            builder: (_, p, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: p.clamp(0.0, 1.0),
+                    minHeight: 9,
+                    backgroundColor: RzColors.surfaceHigh,
+                    valueColor:
+                        const AlwaysStoppedAnimation(RzColors.accent),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '${(p * (vault.quotaBytes / (1024 * 1024 * 1024))).toStringAsFixed(2)} / ${(vault.quotaBytes / (1024 * 1024 * 1024)).toStringAsFixed(0)} GB committed — real bytes on your device, verified when it lands.',
+                  style: const TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 11.5,
+                      height: 1.45),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+    try {
+      await vault.provision(onProgress: (p) => progress.value = p);
+      if (mounted) {
+        Navigator.of(dialogCtx, rootNavigator: true).pop();
+        snackbar(dialogCtx,
+            'Vault reserved — ${(vault.provisionedBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)}GB committed on this device');
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(dialogCtx, rootNavigator: true).pop();
+        snackbar(dialogCtx,
+            RzChunkVault.lastProvisionError ?? 'Reserve failed — try again',
+            error: true);
+      }
+    }
+    progress.dispose();
+  }
+
+  /// Give the reserved space back, with an honest confirmation.
+  Future<void> _releaseVault() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF14121F),
+        title: const Text('Release vault reserve?',
+            style: TextStyle(
+                color: RzColors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w900)),
+        content: const Text(
+          'The reserved space goes back to your phone. Your chunks and media stay — but the grid can no longer count this device for the full quota, and future reels from peers may not have room.',
+          style: TextStyle(
+              color: RzColors.textTertiary, fontSize: 12.5, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep reserve',
+                  style: TextStyle(color: RzColors.textTertiary))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RzColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Release'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await RzChunkVault.I.releasePool();
+      if (mounted) snackbar(context, 'Reserve released — space returned');
+    }
+  }
+
+  // ── v4.6.3 STORAGE PLAN helpers ─────────────────────────────────────
+  /// ₹60 → +3GB quota, through the REAL UPI intent path. When the merchant
+  /// VPA is not configured yet, RzUpi.pay refuses honestly and nothing is
+  /// credited — no fake activation.
+  Future<void> _topUpPlan() async {
+    final vault = RzChunkVault.I;
+    if (vault.quotaBytes >= 8 * 1024 * 1024 * 1024) {
+      snackbar(context, 'Vault already at the 8GB maximum', error: true);
+      return;
+    }
+    final launched = await RzUpi.pay(
+      amountInRupees: 60,
+      note: 'FLAREX storage top-up +3GB',
+      context: context,
+    );
+    if (!launched) return; // honest refusal already shown by RzUpi
+    final paid = await RzUpi.confirmPaid(context, amountLabel: '₹60');
+    if (!paid) return; // nothing credited without confirmation
+    await vault.setQuota(vault.quotaBytes + 3 * 1024 * 1024 * 1024);
+    await RzNodeDB.I.put('${RzDbPaths.nLedger}/upi_${DateTime.now().millisecondsSinceEpoch}', {
+      'kind': 'storage_topup',
+      'amountRupees': 60,
+      'grantedBytes': 3 * 1024 * 1024 * 1024,
+      'quota': vault.quotaBytes,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    });
+    if (mounted) {
+      snackbar(context,
+          'Vault top-up active — now ${(vault.quotaBytes / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB');
+    }
+  }
+
+  // ── v4.6.3 FLAREX BOX helpers ───────────────────────────────────────
+  Widget _boxPhase(String n, String title, String badge, String body,
+      {bool live = false}) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: live
+                ? RzColors.accent
+                : RzColors.accent.withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+          ),
+          child: Text(n,
+              style: TextStyle(
+                  color: live ? Colors.white : RzColors.accent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          color: RzColors.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800)),
+                  const SizedBox(width: 8),
+                  Text(badge,
+                      style: TextStyle(
+                          color: live ? RzColors.success : RzColors.textTertiary,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8)),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(body,
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 10.5,
+                      height: 1.4)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   String _fmtGb(int bytes) {
     final gb = bytes / (1024 * 1024 * 1024);

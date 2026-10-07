@@ -43,6 +43,7 @@ class RzDbPaths {
   // ── FLAREX NET internals (not user content) ────────────────────────────
   static const nVaultAccounts = 'vault/accounts'; // salted credential records
   static const nVaultManifests = 'vault/manifests'; // chunked media manifests
+  static const nLedger = 'vault/ledger'; // v4.6.3 — storage top-up receipts
   static const nMeshPeers = 'mesh/peers'; // last-known peers (persisted)
   static const nMeshOutbox = 'mesh/outbox'; // store-and-forward queue
   // v4.4.0 GUARD — Smart AI Firewall + report/ban state (all persisted).

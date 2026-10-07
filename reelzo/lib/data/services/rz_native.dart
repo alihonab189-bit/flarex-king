@@ -76,6 +76,19 @@ class RzNative {
     }
   }
 
+  /// Real free bytes on the app storage volume (StatFs). Returns -1 when
+  /// the platform cannot answer — callers must then fail safe.
+  static Future<int> freeBytes() async {
+    try {
+      if (defaultTargetPlatform != TargetPlatform.android) return -1;
+      final v = await _ch.invokeMethod('freeBytes');
+      return (v is num) ? v.toInt() : -1;
+    } catch (e) {
+      debugPrint('RzNative.freeBytes: $e');
+      return -1;
+    }
+  }
+
   /// Start the persistent "FLAREX DIRECT is running" foreground service.
   static Future<void> startDirect() async {
     if (_started) return;
