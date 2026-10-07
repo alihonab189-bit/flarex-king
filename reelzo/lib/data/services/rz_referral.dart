@@ -201,9 +201,18 @@ class RzReferral {
   // ── SHARED ──────────────────────────────────────────────────────────
   /// The chain hash of a claim — canonical JSON over {to, from, ts},
   /// SHA-256 truncated to 32 hex chars (same primitive as envelopeSig).
+  /// NOTE: this is a REAL hex encode (not sha256Hex, which is base64 in
+  /// this codebase) — base64's `+/=` would corrupt DB/wire paths.
   static String claimHash({required String to, required String from,
       required int ts}) {
-    return sha256Hex(utf8.encode(canonicalJson({'to': to, 'from': from,
-        'ts': ts, 'k': 'flarex-referral'}))).substring(0, 32);
+    final digest = sha256Bytes(utf8.encode(canonicalJson(
+        {'to': to, 'from': from, 'ts': ts, 'k': 'flarex-referral'})));
+    const hex = '0123456789abcdef';
+    final out = StringBuffer();
+    for (final b in digest.length > 16 ? digest.sublist(0, 16) : digest) {
+      out.write(hex[(b >> 4) & 0xF]);
+      out.write(hex[b & 0xF]);
+    }
+    return out.toString(); // 32 lowercase hex chars — path-safe
   }
 }
