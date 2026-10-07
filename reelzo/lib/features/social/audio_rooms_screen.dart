@@ -10,6 +10,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/demo/demo_social.dart';
 import '../../data/services/rz_sync.dart';
+import '../../providers/auth_providers.dart';
 import '../../widgets/app_avatar.dart';
 
 /// Audio Rooms discover — REAL live rooms from the network (cloud-synced),
@@ -19,6 +20,11 @@ class AudioRoomsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // v4.6.2 CROSS-USER VISIBILITY: the room list read DemoData directly
+    // with ZERO watches — rooms opened on OTHER devices never appeared
+    // here until you left the screen and came back. The dataset version
+    // makes remote rooms (and closed rooms) refresh live.
+    ref.watch(usersVersionProvider);
     final rooms = DemoData.I.cloudRooms;
     final live = rooms.where((r) => r.live).toList();
 

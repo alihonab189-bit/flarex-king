@@ -640,7 +640,12 @@ class RzSync {
         title: j['title'] as String? ?? 'Live',
         category: j['category'] as String? ?? 'Chat',
         thumbnail: j['thumbnail'] as String? ?? '',
-        viewers: (j['viewers'] as num?)?.toInt() ?? 0,
+        // v4.6.2: the live node's 'viewers' is the REAL roster MAP
+        // (pushLiveStart/ live-ctl append into it) — the old parse
+        // expected a number, so every remote live showed "0 viewers".
+        viewers: j['viewers'] is Map
+            ? (j['viewers'] as Map).length
+            : ((j['viewers'] as num?)?.toInt() ?? 0),
         live: true,
         guestIds: (j['guests'] as List?)?.cast<String>() ?? const [],
       ));

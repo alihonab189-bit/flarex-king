@@ -113,6 +113,12 @@ class MarketplaceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(marketVersionProvider); // rebuild when user publishes
+    // v4.6.2 CROSS-USER VISIBILITY: mesh listings used to land in
+    // cloudMarketItems with NO rebuild signal — other users' products
+    // showed up only after you published something yourself or changed
+    // a filter. The dataset version makes remote listings appear the
+    // moment the network delivers them.
+    ref.watch(usersVersionProvider);
     final filter = ref.watch(marketFilterProvider);
     final query = ref.watch(marketSearchProvider).trim().toLowerCase();
     final favs = ref.watch(marketFavoritesProvider);

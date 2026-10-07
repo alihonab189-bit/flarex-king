@@ -1,7 +1,7 @@
 name: reelzo
 description: "FLAREX — Ultra-fast, beautiful social video & photo sharing app. Reels, Stories, Live, Chat, Creator suite."
 publish_to: "none"
-version: 4.6.1+34
+version: 4.6.2+35
 
 environment:
   sdk: ">=3.5.0 <4.0.0"

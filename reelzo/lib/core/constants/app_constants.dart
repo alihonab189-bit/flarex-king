@@ -4,7 +4,7 @@ class AppConstants {
 
   static const appName = 'FLAREX KING';
   static const tagline = 'Reel. Share. Go Viral.';
-  static const version = '4.6.1';
+  static const version = '4.6.2';
 
   // Networking / caching
   static const networkTimeout = Duration(seconds: 20);

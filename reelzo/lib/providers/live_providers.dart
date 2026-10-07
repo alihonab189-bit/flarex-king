@@ -14,13 +14,26 @@ final liveNowProvider =
 
 class LiveNowNotifier extends Notifier<List<LiveSession>> {
   @override
-  List<LiveSession> build() => ref.read(liveRepoProvider).liveNow();
+  List<LiveSession> build() {
+    // v4.6.2 CROSS-USER VISIBILITY: the live grid built ONCE and never
+    // heard the mesh — a live started on ANOTHER device never appeared
+    // here until a full app restart (this screen had no refresh hook
+    // either). Watching the dataset version makes remote lives appear
+    // the moment the network lands them, and ended lives drop into
+    // replays live.
+    ref.watch(usersVersionProvider);
+    return ref.read(liveRepoProvider).liveNow();
+  }
 
   void refresh() => state = ref.read(liveRepoProvider).liveNow();
 }
 
-final liveReplaysProvider =
-    Provider<List<LiveSession>>((ref) => ref.read(liveRepoProvider).replays());
+final liveReplaysProvider = Provider<List<LiveSession>>((ref) {
+  // v4.6.2: reactive to mesh merges — replays published on another
+  // device show up without a cold restart.
+  ref.watch(usersVersionProvider);
+  return ref.read(liveRepoProvider).replays();
+});
 
 /// A joined live room: session + live viewer count + comment feed.
 final liveRoomProvider = NotifierProviderFamily<LiveRoomNotifier,
