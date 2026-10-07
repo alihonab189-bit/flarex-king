@@ -18,6 +18,7 @@ import '../../data/services/rz_router.dart';
 import '../../data/services/rz_status.dart';
 import '../../data/services/rz_vault.dart';
 import '../../core/router/app_router.dart';
+import '../../core/utils/rz_razorpay.dart';
 import '../../core/utils/rz_upi.dart';
 import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
@@ -36,12 +37,24 @@ class NetHubScreen extends ConsumerStatefulWidget {
 
 class _NetHubScreenState extends ConsumerState<NetHubScreen> {
   Timer? _tick;
+  String _gateway = '…';
 
   @override
   void initState() {
     super.initState();
+    _loadGateway();
     _tick = Timer.periodic(const Duration(seconds: 2), (_) {
       if (mounted) setState(() {});
+    });
+  }
+
+  /// v4.6.5 — the payment surface tells the truth about which gateway is
+  /// live: Razorpay when the owner configured keys, UPI intent otherwise.
+  Future<void> _loadGateway() async {
+    final k = await RzRazorpay.keyId();
+    if (!mounted) return;
+    setState(() {
+      _gateway = RzRazorpay.isValidKeyId(k) ? 'Razorpay' : 'UPI intent';
     });
   }
 
@@ -849,6 +862,15 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
+                  'Gateway: $_gateway — Razorpay checkout runs cards, UPI, '
+                  'wallets and netbanking inside the app; UPI intent hands '
+                  'over to your UPI app.',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 10.5, height: 1.4),
+                ),
+                const SizedBox(height: 8),
+                Text(
                   'আপনার প্রথম 3GB সবসময় ফ্রি — FLAREX Direct কখনো আপনার storage ছাড়া কাজ করে না।',
                   style: TextStyle(
                       color: RzColors.textTertiary,
@@ -1056,15 +1078,71 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
   }
 
   // ── v4.6.3 STORAGE PLAN helpers ─────────────────────────────────────
-  /// ₹60 → +3GB quota, through the REAL UPI intent path. When the merchant
-  /// VPA is not configured yet, RzUpi.pay refuses honestly and nothing is
-  /// credited — no fake activation.
+  /// ₹60 → +3GB quota. v4.6.5: Razorpay checkout FIRST (real in-app
+  /// gateway — cards/UPI/wallets/netbanking), the UPI intent path stays
+  /// as the fallback. Honest at every step: a signature-mismatch result
+  /// credits NOTHING, and no receipt is written unless the gateway
+  /// actually confirmed a payment.
   Future<void> _topUpPlan() async {
     final vault = RzChunkVault.I;
     if (vault.quotaBytes >= 8 * 1024 * 1024 * 1024) {
       snackbar(context, 'Vault already at the 8GB maximum', error: true);
       return;
     }
+    final rzKey = await RzRazorpay.keyId();
+    if (RzRazorpay.isValidKeyId(rzKey)) {
+      final res = await RzRazorpay.pay(
+          amountInRupees: 60, note: 'FLAREX storage top-up +3GB');
+      if (!mounted) return;
+      if (!res.success) {
+        if (!res.userCancelled && res.failureReason != null) {
+          snackbar(context, res.failureReason!, error: true);
+        }
+        return; // nothing happened — nothing credited, no receipt
+      }
+      if (res.sig == RzRazorpaySig.mismatch) {
+        // Tamper-evident guard: the HMAC does not match the owner's
+        // secret — refuse to credit, record the honest receipt.
+        await RzNodeDB.I.put(
+            '${RzDbPaths.nLedger}/rzp_${DateTime.now().millisecondsSinceEpoch}',
+            {
+              'kind': 'storage_topup',
+              'gateway': 'razorpay',
+              'amountRupees': 60,
+              'grantedBytes': 0,
+              'paymentId': res.paymentId,
+              'orderId': res.orderId,
+              'status': res.sigLabel,
+              'at': DateTime.now().millisecondsSinceEpoch,
+            });
+        snackbar(context,
+            'Payment signature mismatch — quota NOT credited. Check the '
+            'Razorpay Key Secret in Owner Setup.',
+            error: true);
+        return;
+      }
+      await vault.setQuota(vault.quotaBytes + 3 * 1024 * 1024 * 1024);
+      await RzNodeDB.I.put(
+          '${RzDbPaths.nLedger}/rzp_${DateTime.now().millisecondsSinceEpoch}',
+          {
+            'kind': 'storage_topup',
+            'gateway': 'razorpay',
+            'amountRupees': 60,
+            'grantedBytes': 3 * 1024 * 1024 * 1024,
+            'quota': vault.quotaBytes,
+            'paymentId': res.paymentId,
+            'orderId': res.orderId,
+            'status': res.sigLabel,
+            'at': DateTime.now().millisecondsSinceEpoch,
+          });
+      if (mounted) {
+        snackbar(context,
+            'Vault top-up active — now ${(vault.quotaBytes / (1024 * 1024 * 1024)).toStringAsFixed(0)}GB'
+            '${res.sig == RzRazorpaySig.verified ? ' (signature verified)' : ''}');
+      }
+      return;
+    }
+    // Fallback: the v4.6.4 UPI intent path (owner VPA required).
     final launched = await RzUpi.pay(
       amountInRupees: 60,
       note: 'FLAREX storage top-up +3GB',
