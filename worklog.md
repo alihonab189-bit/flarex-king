@@ -1006,3 +1006,21 @@ Stage Summary:
 - RzVault NOW REALLY TAKES 3GB: one tap in NET HUB reserves the full quota as real verified bytes on the device; release gives it back; the grid pool counts real reserves, not promises.
 - ₹60/3GB plan + FLAREX Box roadmap now visible to users (19-point spec items #2 and #4/#16 surfaced).
 - Next candidates: merchant VPA config to switch the ₹60 top-up live; FLAREX Box hardware rollout; Play Store listing copy.
+
+---
+Task ID: 7
+Agent: main (Super Z)
+Task: "Porer kaj complete koro" — next-step package from Task 6 candidates: sports legality audit (rule #10), owner-configurable merchant UPI (switch ₹60 top-up live), build+deliver. Delivered as v4.6.4+37.
+
+Work Log:
+- LEGALITY AUDIT (ratified rule #10 — LOCAL tournaments only): battery/thermal verified REAL (kernel sysfs reads — battery capacity, battery temp, /sys/class/thermal zones; no stub). Marketplace 2% fee, Report→Verify→Ban, anti-loop signatures, clock sync, foreground service, chunk dedup — all already real. BUT found lingering third-party brand usage: 'IPL' in sportsCats filter set, bundled clips literally NAMED ipl_csk_mi.mp4/ipl_rcb_kkr.mp4, 'Madrid Maroons' + 'FLAREX Stadium, Madrid' + 'El Gran Derbi' (non-LOCAL league), brand mentions in doc comments. FIXED ALL: 'IPL' dropped from sportsCats; assets git-mv'd to flarex_fsl_*.mp4; team/venue/note localized to Midnapore (Bengal — matches app's Kolkata/Patna/Delhi tone); comments rewritten. User-visible brand usage now ZERO.
+- OWNER UPI CONFIG: RzUpi.merchantPayee() reads payments/merchantVpa from RzNodeDB (fallback compile-time const '' → honest refusal); setMerchantPayee/clearMerchantPayee with name@bank validation via new RzUpiException; pay() uses the live DB payee. Owner gate: About Version row ×5 taps (2-min window) → Owner Setup bottom sheet (prefilled, save/remove, honest wrong-VPA warning). Phone = owner's key, no PIN, invisible to users. About _build stale '35' corrected → '37'.
+- 21st SANDBOX WIPE mid-task: fresh rootfs (new container id) — toolchain fully rebuilt via scripts/setup_env_v5.sh (JDK 21.0.12.1, Flutter 3.47.6 fresh incl .git, cmdline-tools, platform-36, platform-tools, build-tools 36.0.0 via sdkmanager after the build-tools_r36 zip corrupted twice on re-fetch, NDK 28.2.13676358 stub, keystore re-restored from workdir/ks_backup.keystore). python3 :3000 static server restarted; page 200 verified before the build.
+- DISK WAR 29 (hardest yet — 9.9G FS, fresh toolchain): hit 100% seven times across resumes. Failures in order: transform-dir creation → share_plus configure → mergeReleaseArtProfile → copyFlutterAssetsRelease → mergeReleaseAssets → daemon-dir. Permanent shaves: pub_evict.py 442M, ms-playwright 1.3G, puppeteer 653M, gradle wrapper zip 131M (extracted dist kept), unused engine targets android-arm/x64/x86 + linux-x64-profile/release ~570M, jdk jmods 280M + src.zip 50M, cmdline-tools 148M (post-install), platform-tools 22M, git gc ×2 (~60M). KEY SEQUENCE THAT LANDED IT: purge transforms BETWEEN kotlin-compile completion and packaging (kotlin tasks stay cached; only packaging needs room), resume until APK lands (attempt 7, 213.2MB pre-strip), then purge transforms + dex/asset intermediates again to give the sign pipeline 800MB headroom.
+- BUILD+SIGN: strip_sign_v464.sh → FLAREX-KING-v4.6.4.apk 55.0MB, vc37 v4.6.4, ZIPALIGN OK, v1–v4, cert SHA-256 95413b3e…67 UNCHANGED (in-place update safe, user data preserved). analyze 0 errors; flutter test PASS. Download page bumped (title/ver/BUILD 37/md5 541ddb3ae553b334500e9802915efca0); public serving copy swapped to v4.6.4 (v4.6.3 copy removed); serving verified page 200 + APK range 206. Committed 4570641.
+
+Stage Summary:
+- DELIVERED: download/FLAREX-KING-v4.6.4.apk (vc37) + page/public sync + git 4570641.
+- Sports = 100% LOCAL FLAREX LEAGUE (rule #10 finally clean end-to-end); ₹60 top-up now ACTIVATABLE by the owner from the phone (About → Version ×5 → set VPA) with zero rebuild.
+- To take payments live: owner taps About → Version row 5× → enters their real merchant VPA (e.g. name@okhdfcbank) → Save. Top-up + plan flows start collecting for real.
+- Next candidates: Play Store listing copy, in-app What's-New card for v4.6.x, FLAREX Box hardware pilot docs.
