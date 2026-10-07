@@ -479,6 +479,17 @@ class RzChunkVault {
     }
   }
 
+  /// v4.7.2 — READ the current account's persisted plan bytes without
+  /// mutating anything (referral bonuses grow FROM this number).
+  Future<int> currentQuotaForPlan() async {
+    final uid = RzVault.I.uid;
+    if (uid != null && uid.isNotEmpty) {
+      final mine = await RzNodeDB.I.get('${RzDbPaths.nUserQuota}/$uid');
+      if (mine is int && mine >= minQuota) return mine;
+    }
+    return _quota;
+  }
+
   /// v4.7.1 — the plan is enforced at BOTH ends: minimum 3GB (1GB/2GB are
   /// rejected — the mesh needs the reserve), maximum 5TB. When an account
   /// is signed in, the quota is ALSO stored per-account so every user on

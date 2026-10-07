@@ -11,6 +11,7 @@ import 'rz_guard.dart';
 import 'rz_node_db.dart';
 import 'rz_id.dart';
 import 'rz_paths.dart';
+import 'rz_referral.dart';
 import 'rz_router.dart';
 
 /// FLAREX NET — the mesh network.
@@ -1303,6 +1304,13 @@ class RzMesh {
       // v4.7.0 — deletion tombstones travel as objects so EVERY device
       // removes exactly what the author deleted (and nothing else).
       unawaited(RzNodeDB.I.put(path, data));
+    } else if (path.startsWith(RzReferral.claimsRoot)) {
+      // v4.7.2 — Jio-style referral claims travel as objects. Only the
+      // device whose FLAREX Number matches the claim's `to` validates the
+      // chain hash and grants +1GB; every other device ignores it and
+      // NOTHING is written (claims are processed, never stored).
+      unawaited(RzReferral.I
+          .processClaim(path, Map<String, dynamic>.from(data as Map)));
     } else if (path.startsWith('${RzDbPaths.nVaultManifests}/')) {
       // Remote media manifest — queue chunk fetches from this peer.
       unawaited(RzNodeDB.I.put(path, data));

@@ -13,24 +13,35 @@ import '../../providers/auth_providers.dart';
 import '../../providers/chat_providers.dart';
 import '../../providers/feed_providers.dart';
 import '../../providers/settings_providers.dart';
+import '../settings/whats_new.dart';
 
 /// 5-tab shell: Home · Explore · Create(+) · Reels · Profile
 /// Floating frosted pill nav bar — the signature Reelzo chrome.
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   final String location;
   final Widget child;
 
   const MainShell({super.key, required this.location, required this.child});
 
-  int get _index {
-    if (location.startsWith('/explore')) return 1;
-    if (location.startsWith('/reels')) return 3;
-    if (location.startsWith('/profile')) return 4;
-    return 0;
+  @override
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  @override
+  void initState() {
+    super.initState();
+    // WHAT'S NEW — one Bengali sheet per version, after the first frame
+    // settles so it never races the router or the world restore.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) RzWhatsNew.maybeShow(context);
+    });
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final location = widget.location;
+    final child = widget.child;
     final me = ref.watch(meProvider);
     final unread = ref.watch(unreadCountProvider);
     final chatsUnread = ref
@@ -50,7 +61,7 @@ class MainShell extends ConsumerWidget {
             child: Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: _NavBar(
-                index: _index,
+                index: _indexOf(location),
                 unreadBadge: unread,
                 chatBadge: chatsUnread,
                 avatar: me.avatar,
@@ -75,6 +86,13 @@ class MainShell extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  int _indexOf(String location) {
+    if (location.startsWith('/explore')) return 1;
+    if (location.startsWith('/reels')) return 3;
+    if (location.startsWith('/profile')) return 4;
+    return 0;
   }
 }
 

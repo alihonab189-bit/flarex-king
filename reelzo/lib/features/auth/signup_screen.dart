@@ -31,6 +31,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _username = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _referral = TextEditingController();
   File? _avatar; // picked on this screen, applied after the account exists
   bool _busy = false;
   bool _agree = false;
@@ -42,6 +43,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     _username.dispose();
     _email.dispose();
     _password.dispose();
+    _referral.dispose();
     super.dispose();
   }
 
@@ -62,6 +64,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             username: _username.text.trim().toLowerCase(),
             email: _email.text.trim(),
             password: _password.text,
+            referralCode: _referral.text.trim().isEmpty
+                ? null
+                : _referral.text.trim(),
           );
       // signup() throws on invalid/taken usernames — AsyncValue.guard
       // routes that into the session state, so read it back and surface
@@ -268,6 +273,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     hint: 'Password (min 6 chars)',
                     prefix: Icons.lock_outline_rounded,
                     obscure: true,
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: _referral,
+                    hint: 'Referral code (optional) — friend\'s FLAREX Number',
+                    prefix: Icons.card_giftcard_rounded,
+                    keyboard: TextInputType.number,
                   ),
                   const SizedBox(height: 14),
                   GestureDetector(

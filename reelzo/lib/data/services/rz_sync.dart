@@ -25,6 +25,7 @@ import 'rz_mesh.dart';
 import 'rz_native.dart';
 import 'rz_node_db.dart';
 import 'rz_paths.dart';
+import 'rz_referral.dart';
 import 'rz_router.dart';
 import 'rz_status.dart';
 import 'rz_vault.dart' show dbgCloud;
@@ -141,6 +142,10 @@ class RzSync {
     RzAgent.I.start();
     // v4.4.0 GUARD — load persisted bans/quarantines; enforce chain truth.
     unawaited(RzGuard.I.load());
+    // v4.7.2 REFERRAL — my pending +1GB claim rides every attach until the
+    // inviter's device pays it (or it goes honestly stale after 7 days).
+    unawaited(RzReferral.I.clearPendingIfStale());
+    unawaited(RzReferral.I.resendPendingIfAny());
     // v4.4.0 CHAIN RUNTIME — the three login permissions (nearby / storage /
     // battery) plus the persistent "FLAREX DIRECT is running" service.
     // Ask-dialogs only fire once per install (persisted flag).

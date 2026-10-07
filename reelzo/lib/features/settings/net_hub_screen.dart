@@ -14,12 +14,14 @@ import '../../data/services/rz_id.dart';
 import '../../data/services/rz_mesh.dart';
 import '../../data/services/rz_node_db.dart';
 import '../../data/services/rz_paths.dart';
+import '../../data/services/rz_referral.dart';
 import '../../data/services/rz_router.dart';
 import '../../data/services/rz_status.dart';
 import '../../data/services/rz_vault.dart';
 import '../../core/router/app_router.dart';
 import '../../core/utils/rz_razorpay.dart';
 import '../../core/utils/rz_upi.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../providers/auth_providers.dart';
 import '../../widgets/common.dart';
 
@@ -38,14 +40,21 @@ class NetHubScreen extends ConsumerStatefulWidget {
 class _NetHubScreenState extends ConsumerState<NetHubScreen> {
   Timer? _tick;
   String _gateway = '…';
+  int _earned = 0; // v4.7.2 — referral bonuses paid to this account
 
   @override
   void initState() {
     super.initState();
     _loadGateway();
+    _loadEarned();
     _tick = Timer.periodic(const Duration(seconds: 2), (_) {
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _loadEarned() async {
+    final n = await RzReferral.I.earnedCount();
+    if (mounted) setState(() => _earned = n);
   }
 
   /// v4.6.5 — the payment surface tells the truth about which gateway is
@@ -864,6 +873,148 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'আপনার প্রথম 3GB সবসময় ফ্রি — FLAREX Direct কখনো আপনার storage ছাড়া কাজ করে না।',
+                  style: TextStyle(
+                      color: RzColors.textTertiary,
+                      fontSize: 10.5, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── INVITE & EARN (v4.7.2 — Jio-style growth, mesh-verified) ──
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: RzColors.success.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.card_giftcard_rounded,
+                          color: RzColors.success, size: 18),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text('INVITE & EARN +1GB',
+                          style: TextStyle(
+                              fontFamily: ReelzoTheme.fontFamily,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                              color: RzColors.textPrimary)),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: RzColors.surfaceHigh,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text('$_earned / ${RzReferral.capPerInviter} claimed',
+                          style: const TextStyle(
+                              fontFamily: ReelzoTheme.fontFamily,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: RzColors.textSecondary)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // MY CODE — the FLAREX Number IS the invite code.
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: RzColors.surface,
+                    borderRadius: BorderRadius.circular(RzTheme.rMd),
+                    border: Border.all(color: RzColors.stroke),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('MY INVITE CODE',
+                                style: TextStyle(
+                                    fontFamily: ReelzoTheme.fontFamily,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1,
+                                    color: RzColors.textTertiary)),
+                            const SizedBox(height: 3),
+                            Text(
+                              nodeId.length >= 16
+                                  ? RzId.pretty(nodeId)
+                                  : (nodeId.isEmpty ? '—' : nodeId),
+                              style: const TextStyle(
+                                  fontFamily: ReelzoTheme.fontFamily,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                  color: RzColors.textPrimary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy',
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: nodeId));
+                          rzToast('Invite code copied — bondhu ke pathan');
+                        },
+                        icon: const Icon(Icons.copy_rounded,
+                            size: 18, color: RzColors.accent),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 42,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: RzColors.success,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(RzTheme.rMd)),
+                    ),
+                    onPressed: nodeId.isEmpty
+                        ? null
+                        : () async {
+                            await Clipboard.setData(
+                                ClipboardData(text: nodeId));
+                            await Share.share(
+                              'FLAREX KING e join koro — $nodeId eta amar '
+                              'invite code. Signup e code ta dile amar '
+                              '+1GB vault space pabo, app ta tomando '
+                              'FLAREX Direct mesh e cholbe — na net lagbe, '
+                              'na server.',
+                              subject: 'FLAREX KING invite',
+                            );
+                            _loadEarned();
+                          },
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('Share invite — bondhu join korle +1GB',
+                        style: TextStyle(
+                            fontFamily: ReelzoTheme.fontFamily,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Bondhu apnar code diye signup korle tar device theke '
+                  'mesh-verified claim ashbe — tokhoni apnar vault +1GB '
+                  'bere jabe (5TB ceiling porjonto). Claim chain-hash diye '
+                  'verify hoy; ek number ekbar-i pay kore, 20 jon cap — '
+                  'kono server nai, tai claim ashle-i SHOTHO bonus.',
                   style: TextStyle(
                       color: RzColors.textTertiary,
                       fontSize: 10.5, height: 1.4),

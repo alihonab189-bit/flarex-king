@@ -59,6 +59,7 @@ class SessionNotifier extends AsyncNotifier<RzUser?> {
     required String username,
     required String email,
     required String password,
+    String? referralCode,
   }) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() => ref.read(authRepoProvider).signup(
@@ -66,6 +67,7 @@ class SessionNotifier extends AsyncNotifier<RzUser?> {
           username: username,
           email: email,
           password: password,
+          referralCode: referralCode,
         ));
   }
 
