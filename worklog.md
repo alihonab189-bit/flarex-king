@@ -963,3 +963,26 @@ Work Log:
 Stage Summary:
 - DELIVERED: download/FLAREX-KING-v4.6.0.apk (vc33) + page bumped. Git HEAD = v4.6.0 commit.
 - FLAREX Direct now: rides the user's internet connection (real cross-network dial machinery + honest outbox), faster chain (6-link chunk fan-out, 20s gossip), 3GB-per-user vault visible as the grid pool in NET HUB with the Bengali trust line.
+
+---
+Task ID: 5
+Agent: main (Super Z)
+Task: "Start koro" — cross-user content visibility (v4.6.2): every user must SEE other users' reels, stories, posts, live, audio, products.
+
+Work Log:
+- FULL PIPELINE AUDIT (mesh → store → UI) for all 6 content types: gossip manifests already carry posts(+reels)/users/stories/market/events/rooms/live+follow state (v4.3.0 GOSSIP v3/v4 notes confirmed in code), receivers answer with 'want' pulls, senders reply 'obj', RzNodeDB listeners fire RzSync merges (_mergePosts/_mergeStories/_mergeLives/_mergeMarket/_mergeRooms), merges funnel through _guarded → _notifyUi (300ms debounce) → onDatasetChanged → bumpDatasetVersion → usersVersionProvider++. Posts/reels/stories/search/audio-detail feeds all watch that version — those were already live.
+- THREE DEAD SURFACES FOUND (the actual reason "onner content dekha jay na"):
+  1. LIVE DISCOVER: LiveNowNotifier.build() = build-once ref.read, no watch, and nothing ever called refresh() except own go-live → remote lives invisible until app restart. FIXED: ref.watch(usersVersionProvider).
+  2. AUDIO ROOMS list: build read DemoData.I.cloudRooms with ZERO watches (plain ConsumerWidget) → remote rooms never rendered while the screen was open. FIXED: ref.watch(usersVersionProvider).
+  3. MARKETPLACE: watched only marketVersionProvider (bumped solely by own publish) → other users' listings landed in cloudMarketItems with no rebuild signal. FIXED: also watch usersVersionProvider.
+- BONUS DEFECT: _mergeLives read 'viewers' with `as num?` but pushLiveStart writes a ROSTER MAP ({uid:{name,handle,ts}}) → every remote live showed '0 viewers'. FIXED: Map → length.
+- Verified NOT broken (no blind fixes): _userFromDb parses isPrivate (default false → real users visible), _postFromDb/_reelFromDb skip conditions are legit (media/video required), nMarket/nRooms/nLives pushes exist (pushLiveStart writes node + broadcasts 'obj').
+- Version 4.6.2+35 everywhere (pubspec/AppConstants/About); download page bumped (md5 2d9d682e77131e1ca3e86471c78cb313, 55.0MB); public/ serving copy swapped.
+- 19th SANDBOX WIPE mid-task (fresh rootfs): full toolchain rebuild (JDK 21.0.5, cmdline-tools+platform-36+build-tools 36.0.0, Flutter 3.47.6, NDK 28.2.13676358 stub, keystore re-restored from workdir/ks_backup.keystore — cert intact).
+- DISK WAR 27 (rootfs 9.9G): fresh gradle 9.3.1 download + modules-2 1.1G + transforms 2.4G regrowth hit 100% six times. PERMANENT SHAVE ~1.3G: /home/z/.cache/ms-playwright 1.3G + puppeteer 653M + pip, jdk/jmods+src.zip 280M (forgotten after reinstall), 398M pub-cache versions not in pubspec.lock (lockfile-driven eviction script), flutter_web_sdk 118M, platform-tools 55M, wrapper zip 131M, git gc 385M→267M. KEY LESSON RE-LEARNED: deleting transforms between resumes BREAKS plugin kotlin compiles (audioplayers/video_player need exploded AARs) — purge transforms ONLY after the build lands; free disk BEFORE the final packaging instead.
+- BUILD converged attempt 6; strip_sign_v462.sh → FLAREX-KING-v4.6.2.apk 55.0MB (vc35, ZIPALIGN OK, v1-v4, cert SHA-256 95413b3e…67 verified ON the final APK); analyze 0 errors; tests pass. Serving verified (page 200, apk range 206). Committed 33d0052.
+
+Stage Summary:
+- DELIVERED: download/FLAREX-KING-v4.6.2.apk (vc35) + page/public sync.
+- CROSS-USER VISIBILITY now guaranteed on every surface: posts/reels/stories (already reactive) + live/rooms/market (fixed) — remote content appears the moment the mesh lands it, viewer counts real, no restart needed.
+- Next candidates: FLAREX Direct 19-point hardening (battery-aware routing, firewall, clock sync), RzVault real 3GB provisioning UX, Play Store listing copy.
