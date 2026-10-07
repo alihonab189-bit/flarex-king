@@ -13,8 +13,8 @@ import '../../models/sports_model.dart';
 /// social layer). Broadcast clips are bundled FLAREX productions;
 /// EVERY match is FREE and ad-supported (ads-only monetization — no
 /// premium paywall anywhere in sports).
-const _vid1 = 'assets/demo/sports/ipl_csk_mi.mp4';
-const _vid2 = 'assets/demo/sports/ipl_rcb_kkr.mp4';
+const _vid1 = 'assets/demo/sports/flarex_fsl_kng_hwk.mp4';
+const _vid2 = 'assets/demo/sports/flarex_fsl_tig_ryl.mp4';
 
 final demoMatches = <SportsMatch>[
   // ── Cricket · FLAREX Premier League ─────────────────────────────────
@@ -133,13 +133,13 @@ final demoMatches = <SportsMatch>[
     sport: 'Football',
     league: 'FLAREX Super League',
     teamA: SportsTeam(
-        short: 'MAD', name: 'Madrid Maroons', flag: '⚽', color: 0xFFEE8707),
+        short: 'MAD', name: 'Midnapore Maroons', flag: '⚽', color: 0xFFEE8707),
     teamB: SportsTeam(
         short: 'BRC', name: 'Baroda Blues', flag: '🔵', color: 0xFF004D98),
-    venue: 'FLAREX Stadium, Madrid',
+    venue: 'FLAREX Stadium, Midnapore',
     status: MatchStatus.upcoming,
     startsInMins: 300,
-    note: 'El Gran Derbi',
+    note: 'Local derby — full house expected',
     viewers: 0,
     premium: false,
     videoUrl: _vid1,

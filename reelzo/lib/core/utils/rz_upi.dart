@@ -2,9 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../data/services/rz_node_db.dart';
 import '../theme/app_colors.dart';
 import '../theme/reelzo_theme.dart';
 import 'rz_toast.dart';
+
+class RzUpiException implements Exception {
+  final String message;
+  RzUpiException(this.message);
+  @override
+  String toString() => message;
+}
 
 /// ── REAL UPI DEEP-LINK PAYMENTS ────────────────────────────────────────
 /// No payment SDK, no backend: checkout builds a standard UPI intent
@@ -30,10 +38,40 @@ import 'rz_toast.dart';
 class RzUpi {
   RzUpi._();
 
-  /// v4.4.0 — THE FLAREX KING payee. Configure this before enabling real
-  /// money flows; when left empty the app refuses payments honestly.
+  /// v4.4.0 — THE FLAREX KING payee. Compile-time FALLBACK; when left
+  /// empty the app refuses payments honestly. v4.6.4: the owner can set
+  /// the real payee at runtime (About → tap the version row ×5 → Owner
+  /// Setup) — it is stored in the node DB and read on every payment.
   static const String merchantVpa = '';
   static const String merchantName = 'FLAREX KING';
+
+  /// Node DB key for the owner-configured payee VPA.
+  static const _merchantKey = 'payments/merchantVpa';
+
+  /// The ACTIVE merchant payee: owner-configured VPA from the node DB,
+  /// falling back to the compile-time [merchantVpa]. '' when unconfigured.
+  static Future<String> merchantPayee() async {
+    try {
+      final v = await RzNodeDB.I.get(_merchantKey);
+      if (v is String && _isValidVpa(v)) return v.trim();
+    } catch (_) {}
+    return merchantVpa;
+  }
+
+  /// Owner setup — persist the merchant payee VPA (validated). Throws
+  /// [RzUpiException] when the VPA is not a valid `name@bank` handle.
+  static Future<void> setMerchantPayee(String vpa) async {
+    final v = vpa.trim();
+    if (!_isValidVpa(v)) {
+      throw RzUpiException('Enter a valid UPI ID — name@bank');
+    }
+    await RzNodeDB.I.put(_merchantKey, v);
+  }
+
+  /// Owner setup — remove the configured payee; payments refuse again.
+  static Future<void> clearMerchantPayee() async {
+    await RzNodeDB.I.remove(_merchantKey);
+  }
 
   static const _prefsKey = 'rz_upi_v1';
 
@@ -76,20 +114,22 @@ class RzUpi {
   }) async {
     // v4.4.0: refuse honestly until the merchant VPA is configured —
     // sending money anywhere else (least of all back to the payer) is
-    // illegal and was never acceptable.
-    if (!_isValidVpa(merchantVpa)) {
+    // illegal and was never acceptable. v4.6.4: the payee is read live
+    // from the owner's DB configuration.
+    final payee = await merchantPayee();
+    if (!_isValidVpa(payee)) {
       rzToast(
           'Payments are not configured yet — coming in a future update',
           error: true);
       return false;
     }
-    // upi://pay?pa=<merchantVpa>&pn=FLAREX KING&am=99.00&cu=INR&tn=<note>
+    // upi://pay?pa=<payee>&pn=FLAREX KING&am=99.00&cu=INR&tn=<note>
     // Uri.queryParameters URL-encodes every value (including the note).
     final uri = Uri(
       scheme: 'upi',
       host: 'pay',
       queryParameters: {
-        'pa': merchantVpa,
+        'pa': payee,
         'pn': merchantName,
         'am': amountInRupees.toStringAsFixed(2),
         'cu': 'INR',

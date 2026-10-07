@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../core/utils/rz_upi.dart';
 import '../../widgets/common.dart';
 import '../../core/router/app_router.dart';
 import 'terms_screen.dart';
@@ -14,8 +15,8 @@ import 'terms_screen.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String _version = '4.6.3';
-  static const String _build = '35';
+  static const String _version = '4.6.4';
+  static const String _build = '37';
 
   Future<void> _openWebsite(BuildContext context) async {
     final uri = Uri.parse('https://flarex.app');
@@ -105,7 +106,7 @@ class AboutScreen extends StatelessWidget {
           ),
           const SizedBox(height: 26),
           const SectionHeader(title: 'Build info'),
-          _Row(label: 'Version', value: _version),
+          _OwnerVersionRow(version: _version),
           _Row(label: 'Build number', value: _build),
           _Row(label: 'Package', value: 'com.reelzo.reelzo'),
           _Row(label: 'Min Android', value: '7.0 (API 24)'),
@@ -138,6 +139,150 @@ class AboutScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// v4.6.4 — the Version row IS the owner gate: five taps within two
+/// minutes opens the Owner Setup sheet (merchant UPI payee for the ₹60
+/// storage top-up). Invisible to normal users — the row just looks like
+/// build info. No PIN needed: the phone itself is the owner's key.
+class _OwnerVersionRow extends StatefulWidget {
+  final String version;
+  const _OwnerVersionRow({required this.version});
+
+  @override
+  State<_OwnerVersionRow> createState() => _OwnerVersionRowState();
+}
+
+class _OwnerVersionRowState extends State<_OwnerVersionRow> {
+  int _taps = 0;
+  DateTime _firstTap = DateTime.now();
+
+  void _tap() {
+    final now = DateTime.now();
+    if (now.difference(_firstTap).inMinutes >= 2) {
+      _taps = 0;
+    }
+    _firstTap = now;
+    _taps++;
+    if (_taps >= 5) {
+      _taps = 0;
+      _openOwnerSetup(context);
+    }
+  }
+
+  Future<void> _openOwnerSetup(BuildContext context) async {
+    final payee = await RzUpi.merchantPayee();
+    if (!context.mounted) return;
+    final ctl = TextEditingController(text: payee);
+    var error = '';
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: RzColors.backgroundElev,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(RzTheme.rXl)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20,
+                16 + MediaQuery.of(sheetCtx).viewInsets.bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(children: [
+                  Icon(Icons.admin_panel_settings_rounded,
+                      color: RzColors.accent, size: 22),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text('Owner Setup',
+                        style: TextStyle(
+                            fontFamily: ReelzoTheme.fontFamily,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: RzColors.textPrimary)),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                const Text(
+                  'Merchant UPI payee — every ₹60 storage top-up and plan '
+                  'payment lands in THIS UPI ID. Double-check the handle: '
+                  'money sent to a wrong VPA cannot be recalled by the app.',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      color: RzColors.textSecondary,
+                      height: 1.5),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: ctl,
+                  autofocus: payee.isEmpty,
+                  autocorrect: false,
+                  keyboardType: TextInputType.emailAddress,
+                  style: const TextStyle(
+                      color: RzColors.textPrimary, fontSize: 15),
+                  decoration: InputDecoration(
+                    hintText: 'flarexking@okhdfcbank',
+                    errorText: error.isEmpty ? null : error,
+                  ),
+                  onChanged: (_) {
+                    if (error.isNotEmpty) setSheet(() => error = '');
+                  },
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: RzColors.accent,
+                        foregroundColor: Colors.white),
+                    onPressed: () async {
+                      try {
+                        await RzUpi.setMerchantPayee(ctl.text);
+                      } on RzUpiException catch (e) {
+                        setSheet(() => error = e.message);
+                        return;
+                      }
+                      if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                    },
+                    icon: const Icon(Icons.check_circle_rounded, size: 18),
+                    label: const Text('Save payee',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                if (payee.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton(
+                      onPressed: () async {
+                        await RzUpi.clearMerchantPayee();
+                        if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                      },
+                      child: const Text('Remove payee (payments refuse again)',
+                          style: TextStyle(
+                              color: RzColors.textTertiary,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _tap,
+      child: _Row(label: 'Version', value: widget.version),
     );
   }
 }

@@ -18,7 +18,7 @@ class SportsTeam {
 class SportsMatch {
   final String id;
   final String sport; // Cricket · Football · Kabaddi · Hockey
-  final String league; // IPL 2026 · EPL · ISL · PKL
+  final String league; // FLAREX Premier League · Super League · Kabaddi · Hockey
   final SportsTeam teamA;
   final SportsTeam teamB;
   final String venue;

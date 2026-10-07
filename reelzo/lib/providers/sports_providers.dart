@@ -9,13 +9,17 @@ import '../models/sports_model.dart';
 
 /// Sports hub — the FLAREX SPORTS BOARD + REAL user streams.
 ///
-///  • The built-in league board (IPL / EPL / ISL / La Liga / PKL / HIL)
+///  • The built-in FLAREX LEAGUE board (Premier League / Super League /
+///    Kabaddi League / Hockey League — 100% LOCAL, original franchises;
+///    no IPL/BCCI/EPL branding anywhere — ratified legality rule #10)
 ///    ships with the app — fixtures are always there, every match FREE
 ///    and ad-supported (ads-only, no premium paywall).
 ///  • REAL live sports streams published by users (Go Live → category
 ///    Sports/Cricket/Football/Kabaddi…) ride the mesh like any live.
 final sportsLiveProvider = Provider<List<LiveSession>>((ref) {
-  const sportsCats = {'Sports', 'Cricket', 'Football', 'Kabaddi', 'Hockey', 'IPL'};
+  const sportsCats = {
+    'Sports', 'Cricket', 'Football', 'Kabaddi', 'Hockey'
+  };
   final lives = DemoData.I.lives
       .where((l) => l.live && sportsCats.contains(l.category))
       .toList();

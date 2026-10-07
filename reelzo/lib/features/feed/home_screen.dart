@@ -287,7 +287,7 @@ class _PausedPanel extends ConsumerWidget {
   }
 }
 
-/// Live sports score strip — IPL & football matches ticking right on the
+/// Live sports score strip — FLAREX League & user sports streams ticking
 /// feed; tap a card to watch, tap the tail for the full schedule.
 class _SportsStrip extends ConsumerWidget {
   const _SportsStrip();
