@@ -941,14 +941,71 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
             ),
           ),
           const SizedBox(height: 20),
+          // v4.7.0 REAL TRANSPORT SPLIT — proof of where the bytes travel:
+          // FLAREX Direct is a LOCAL mesh first; the internet is the
+          // fallback door. Counters are measured on the real sockets.
+          _transportStrip(mesh),
+          const SizedBox(height: 20),
           Text(
-            'FLAREX NET v4.6 — no Firebase, no servers. '
+            'FLAREX NET v4.7 — no Firebase, no servers. '
             'Your database, your vault, your mesh, your AI agent.',
             textAlign: TextAlign.center,
             style: TextStyle(
                 color: RzColors.textTertiary,
                 fontSize: 10.5,
                 fontStyle: FontStyle.italic),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// v4.7.0 — LAN mesh vs internet fallback, live from the link layer.
+  Widget _transportStrip(RzMesh mesh) {
+    String mb(int b) => b >= 1024 * 1024
+        ? '${(b / (1024 * 1024)).toStringAsFixed(1)} MB'
+        : '${(b / 1024).toStringAsFixed(0)} KB';
+    final lanLinks = mesh.linkCount - mesh.internetLinkCount;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: RzColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: RzColors.surfaceHigh),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.lan_rounded,
+                size: 15, color: RzColors.accent),
+            const SizedBox(width: 6),
+            Text('TRANSPORT — LAN FIRST',
+                style: TextStyle(
+                    color: RzColors.textSecondary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1)),
+          ]),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _agentStat('LAN MESH',
+                    '$lanLinks links · ${mb(mesh.bytesLanOut)}'),
+              ),
+              Expanded(
+                child: _agentStat('INTERNET FALLBACK',
+                    '${mesh.internetLinkCount} links · ${mb(mesh.bytesWanOut)}'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Heavy media (reels, songs, stories) rides same-room WiFi links '
+            'first; the internet carries traffic only when no local link exists.',
+            style: TextStyle(
+                color: RzColors.textTertiary, fontSize: 10, height: 1.35),
           ),
         ],
       ),

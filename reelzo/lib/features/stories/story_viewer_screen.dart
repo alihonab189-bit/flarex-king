@@ -252,14 +252,16 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen> {
       final match = tracks.where((t) => music.contains(t.title)).firstOrNull;
       path = match?.path;
     }
-    // Fail FAST on a vanished device file; bundled FLAREX KING tracks
-    // ('asset:...') ship inside the APK — they can't vanish.
-    final isBundled = path != null && path.startsWith('asset:');
-    if (path == null || (!isBundled && !File(path).existsSync())) {
+    // v4.7.0 VAULT-AWARE RESOLVE — bundled tracks are instant; vault://
+    // tracks ask the mesh for missing chunks and wait; device paths fail
+    // only when the file is REALLY gone (the old instant fail-fast broke
+    // stories whose audio chunks were still travelling the mesh).
+    if (path != null) {
+      path = await resolveAudioToDevicePath(path);
+    }
+    if (path == null) {
       _storyMusicFail();
-      if (path == null) {
-        snackbar(context, 'Add this sound from the Music picker to hear it');
-      }
+      snackbar(context, 'Add this sound from the Music picker to hear it');
       return;
     }
     try {

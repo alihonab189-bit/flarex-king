@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'core/utils/audio_selection.dart';
 import 'data/local/rz_store.dart';
 import 'data/services/rz_chunk_vault.dart';
 import 'data/services/rz_guard.dart';
 import 'data/services/rz_mesh.dart';
 import 'data/services/rz_node_db.dart';
+import 'data/services/rz_paths.dart';
 import 'data/services/rz_status.dart';
 import 'data/services/rz_sync.dart';
 import 'providers/settings_providers.dart' show preloadStringSets;
@@ -62,4 +64,15 @@ Future<void> _bootNet() async {
     bumpDatasetVersion();
     RzStore.I.markDirty();
   };
+  // v4.7.0 — wire the media hooks so audio players can pull missing
+  // chunks from the mesh while the user is LOOKING at the content
+  // (the old fail-fast path showed "file not found" for seconds-away data).
+  RzMeshMediaHook.requestChunksImpl = (m) => RzMesh.I.requestManifestChunks(m);
+  RzNodeDbMediaHook.manifestImpl = (id) {
+    final v = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$id');
+    return v is Map ? v : null;
+  };
+  // v4.7.0 — the video player pulls its own missing chunks too.
+  RzChunkVault.wireMeshChunkRequester(
+      (m) => RzMesh.I.requestManifestChunks(m));
 }

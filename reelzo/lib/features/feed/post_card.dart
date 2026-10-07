@@ -1176,11 +1176,12 @@ class _MusicChipState extends State<_MusicChip> {
   Future<void> _play() async {
     if (_starting) return;
     _starting = true;
-    // Fail FAST on a vanished file — no silent prepare-timeout window
-    // where the post shows neither track nor clip audio. Bundled FLAREX KING
-    // tracks ('asset:...') ship inside the APK — they can't vanish.
-    final isBundled = widget.audioPath!.startsWith('asset:');
-    if (!isBundled && !File(widget.audioPath!).existsSync()) {
+    // v4.7.0 VAULT-AWARE RESOLVE — the track may live in the 3GB vault
+    // (vault://) with chunks still arriving from the mesh; we ask for
+    // them and WAIT instead of instantly toasting "file not found".
+    // Bundled FLAREX KING tracks ('asset:...') ship inside the APK.
+    final resolved = await resolveAudioToDevicePath(widget.audioPath!);
+    if (resolved == null) {
       if (mounted) setState(() => _playing = false);
       if (mounted && !_failedOnce) {
         setState(() => _failedOnce = true);
@@ -1201,7 +1202,7 @@ class _MusicChipState extends State<_MusicChip> {
       _doneSub = _player!.onPlayerComplete.listen((_) {
         if (mounted) setState(() => _playing = false);
       });
-      await _player!.play(rzAudioSource(widget.audioPath!));
+      await _player!.play(rzAudioSource(resolved));
       // VERIFY playback really started — async failures otherwise read
       // as "post plays but the audio doesn't".
       await Future.delayed(const Duration(milliseconds: 700));

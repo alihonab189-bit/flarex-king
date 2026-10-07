@@ -66,6 +66,7 @@ class RzSync {
 
     _sub(RzDbPaths.nUsers, _mergeUsers);
     _sub(RzDbPaths.nPosts, _mergePosts);
+    _sub('postsDeleted', _sweepTombstonesWrapper); // v4.7.0 — explicit deletions only
     _sub(RzDbPaths.nStories, _mergeStories);
     _sub('${RzDbPaths.nUserChats}/$uid', _mergeChatIndex);
     _sub('${RzDbPaths.nNotifications}/$uid', _mergeNotifications);
@@ -253,6 +254,11 @@ class RzSync {
       j['minutesAgo'] =
           ((DateTime.now().millisecondsSinceEpoch - ts) / 60000).round();
       final isReel = '${j['type'] ?? 'post'}' == 'reel';
+      // v4.7.0 IMPORT GATE — when the world already holds ≥500 items from
+      // other people, new imports pause (nothing is ever deleted to make
+      // room). My own content always merges.
+      final mine = '${j['author'] ?? ''}' == _uid;
+      if (!mine && _netImportPaused) return;
       if (isReel) {
         final reel = _reelFromDb(j);
         if (reel == null) return;
@@ -277,32 +283,73 @@ class RzSync {
         }
       }
     });
-    final ids = v.keys.toSet();
-    d.posts.removeWhere((p) => _isNetPost(p.id) && !ids.contains(p.id));
-    d.reels.removeWhere((r) => _isNetPost(r.id) && !ids.contains(r.id));
-    // v4.3.0 SCALE CAP — the merge graph can never grow the world beyond
-    // 500 net posts/reels in memory (oldest NET content drops; the user's
-    // own posts and local-only content always survive).
-    void capNet<T extends Object>(List<T> list, String Function(T) idOf,
-        String Function(T) authorOf) {
-      if (list.length <= 500) return;
-      final mine =
-          list.where((p) => !_isNetPost(idOf(p)) || authorOf(p) == _uid);
-      final net = list
-          .where((p) => _isNetPost(idOf(p)) && authorOf(p) != _uid)
-          .toList()
-        ..sort((a, b) => idOf(a).compareTo(idOf(b)));
-      final keep =
-          mine.followedBy(net.skip(net.length - (500 - mine.length)));
-      list..clear()..addAll(keep);
+    // v4.7.0 NEVER AUTO-DELETE — the old code removed any net post/reel
+    // that was missing from the DB map. That was a silent content killer:
+    // a reel published while the mesh was still attaching (or while a
+    // DB write failed on a full disk) existed ONLY in the restored world —
+    // the very next merge cycle ERASED it ("auto file not found" / reels
+    // disappearing). Removal now happens ONLY through explicit deletion
+    // tombstones (postsDeleted/{id}), written when the author deletes.
+    // A missing DB row NEVER deletes anything.
+    final tombs = RzNodeDB.I.peek('postsDeleted');
+    if (tombs is Map && tombs.isNotEmpty) {
+      d.posts.removeWhere((p) => tombs.containsKey(p.id));
+      d.reels.removeWhere((r) => tombs.containsKey(r.id));
     }
+    // Chunk prefetch: every vault:// media this device does not fully
+    // hold yet gets pulled from peers right here — feed content arrives
+    // PLAYABLE, not as a broken tile waiting for a lucky gossip cycle.
+    for (final p in d.posts) {
+      _prefetchPostMedia(p.id, p.media.map((m) => m.src).toList());
+    }
+    for (final r in d.reels) {
+      _prefetchPostMedia(r.id, [r.videoUrl, r.cover]);
+    }
+  }
 
-    capNet<Post>(d.posts, (p) => p.id, (p) => p.userId);
-    capNet<Reel>(d.reels, (r) => r.id, (r) => r.userId);
+  /// v4.7.0 — the world imports others' content until 500 net items; past
+  /// that new imports pause (older engines DELETED the oldest instead —
+  /// that auto-delete is gone forever).
+  bool get _netImportPaused {
+    final d = DemoData.I;
+    var net = 0;
+    for (final p in d.posts) {
+      if (_isNetPost(p.id) && p.userId != _uid) net++;
+    }
+    for (final r in d.reels) {
+      if (_isNetPost(r.id) && r.userId != _uid) net++;
+    }
+    return net >= 500;
+  }
+
+  /// v4.7.0 — ask the mesh for any missing chunk of a vault:// medium.
+  /// Safe to call constantly: it is a no-op when the manifest is unknown
+  /// (gossip will bring it) or every chunk is already local.
+  void _prefetchPostMedia(String postId, List<String?> srcs) {
+    for (final s in srcs) {
+      if (s == null || !s.startsWith('vault://')) continue;
+      final man = RzNodeDB.I
+          .peek('${RzDbPaths.nVaultManifests}/${s.substring(8)}');
+      if (man is Map) RzMesh.I.requestManifestChunks(man);
+    }
   }
 
   bool _isNetPost(String id) =>
       id.startsWith('p_') || id.startsWith('r_') || id.startsWith('pst_');
+
+  /// v4.7.0 — a tombstone landed (locally or from a peer): remove exactly
+  /// those ids from the live world. This is the ONLY path that deletes
+  /// posts/reels from a device besides the author's own tap.
+  void _sweepTombstones() async {
+    final tombs = RzNodeDB.I.peek('postsDeleted');
+    if (tombs is! Map || tombs.isEmpty) return;
+    final d = DemoData.I;
+    d.posts.removeWhere((p) => tombs.containsKey(p.id));
+    d.reels.removeWhere((r) => tombs.containsKey(r.id));
+  }
+
+  // _sub expects an async callback — thin adapter.
+  Future<void> _sweepTombstonesWrapper() async => _sweepTombstones();
 
   Future<void> _mergeStories() async {
     final v = await _safeGet(RzDbPaths.nStories);
@@ -361,42 +408,56 @@ class RzSync {
         ));
       }
     });
-    // Keep MY local items (full fidelity — RzStore copy) merged with the
-    // network's; local wins on id conflicts (it has the freshest framing).
-    // v4.4.0 FIX: for MY OWN stories the network copy is the ONLY place
-    // remote 'seen' receipts and poll votes converge — the old merge
-    // dropped it wholesale, so the owner's "Seen by N" always showed 0.
-    final mine = d.stories.where((g) => g.userId == d.currentUserId).toList();
-    d.stories
-      ..clear()
-      ..addAll(groups);
-    for (final g in mine) {
+    // v4.7.0 UPSERT MERGE (was clear()+rebuild): the old code REPLACED the
+    // whole story list with the DB view every cycle — any locally-held
+    // story whose DB row was missing (offline publish, failed write) was
+    // wiped silently. Now: DB groups merge INTO the existing world by
+    // owner; nothing is ever removed here. The 24h expiry still applies
+    // (it filters what the DB offers AND the renderer ages items out).
+    for (final g in groups) {
       final i = d.stories.indexWhere((x) => x.userId == g.userId);
-      if (i >= 0) {
-        final netGroup = d.stories[i];
-        final netById = {for (final it in netGroup.items) it.id: it};
-        final merged = g.items.map((local) {
-          final net = netById[local.id];
-          if (net == null) return local;
-          return local.copyWith(
-            views: net.views > local.views ? net.views : local.views,
-            viewers: net.viewers.length >= local.viewers.length
-                ? net.viewers
-                : local.viewers,
-            seen: local.seen || net.seen,
-            stickers: _mergeStickerVotes(local.stickers, net.stickers),
-          );
-        }).toList()
-          ..addAll(netGroup.items
-              .where((s) => !g.items.any((l) => l.id == s.id)));
-        d.stories[i] = StoryGroup(
-          userId: g.userId,
-          items: merged,
-          allSeen: d.stories[i].allSeen,
-          closeFriendsOnly: d.stories[i].closeFriendsOnly || g.closeFriendsOnly,
-        );
-      } else {
+      if (i < 0) {
         d.stories.add(g);
+        _prefetchStoryMedia(g);
+        continue;
+      }
+      final cur = d.stories[i];
+      final byId = {for (final it in cur.items) it.id: it};
+      for (final it in g.items) {
+        final local = byId[it.id];
+        if (local == null) {
+          byId[it.id] = it;
+        } else {
+          // network copy brings seen receipts / votes / freshest counters
+          byId[it.id] = it.copyWith(
+            views: it.views > local.views ? it.views : local.views,
+            viewers: it.viewers.length >= local.viewers.length
+                ? it.viewers
+                : local.viewers,
+            seen: it.seen || local.seen,
+            stickers: _mergeStickerVotes(local.stickers, it.stickers),
+          );
+        }
+      }
+      d.stories[i] = StoryGroup(
+        userId: cur.userId,
+        items: byId.values.toList(),
+        allSeen: cur.allSeen,
+        closeFriendsOnly: cur.closeFriendsOnly || g.closeFriendsOnly,
+      );
+      _prefetchStoryMedia(g);
+    }
+  }
+
+  /// v4.7.0 — pull missing chunks for vault:// story media/audio so a
+  /// story opens PLAYABLE the first time (not "file not found").
+  void _prefetchStoryMedia(StoryGroup g) {
+    for (final it in g.items) {
+      for (final s in [it.media, it.audioPath]) {
+        if (s == null || !s.startsWith('vault://')) continue;
+        final man = RzNodeDB.I
+            .peek('${RzDbPaths.nVaultManifests}/${s.substring(8)}');
+        if (man is Map) RzMesh.I.requestManifestChunks(man);
       }
     }
   }
@@ -842,6 +903,11 @@ class RzSync {
       'mentions': p.mentions,
       'location': p.location,
       'music': p.music,
+      // v4.7.0 — the attached song now TRAVELS (vault:// or asset: only;
+      // device-local raw paths never leave the phone — the repository
+      // vaults the track before calling this).
+      if (p.audioPath != null && p.audioPath!.isNotEmpty)
+        'audioPath': p.audioPath,
       'media': p.media
           .map((m) => {'type': m.type, 'src': m.src, 'aspect': m.aspect})
           .toList(),
@@ -869,6 +935,17 @@ class RzSync {
   }
 
   Future<void> deletePost(String postId) {
+    // v4.7.0 TOMBSTONE — deletion is explicit and travels: a postsDeleted/
+    // record (not a missing DB row!) is the ONLY thing that removes a post
+    // from any device. The old obj-del alone let the merge resurrect or
+    // over-delete content; now both directions are precise.
+    unawaited(RzNodeDB.I.put('postsDeleted/$postId',
+        DateTime.now().millisecondsSinceEpoch));
+    RzMesh.I.broadcastEnvelope({
+      't': 'obj',
+      'path': 'postsDeleted/$postId',
+      'data': DateTime.now().millisecondsSinceEpoch,
+    });
     // v4.3.0 — the deletion itself is announced so peers drop it too
     // (with the NodeDB delete fix this actually removes now).
     RzMesh.I.broadcastEnvelope({'t': 'obj-del', 'path': '${RzDbPaths.nPosts}/$postId'});
@@ -2337,6 +2414,10 @@ class RzSync {
         mentions: (j['mentions'] as List?)?.cast<String>() ?? const [],
         location: j['location'] as String? ?? '',
         music: j['music'] as String?,
+        // v4.7.0 — attached songs travel the mesh (vault:// or bundled
+        // asset: only; a foreign device-local path is dropped — it can
+        // never resolve here and only produced "file not found").
+        audioPath: _portableAudio(j['audioPath']),
         likes: (j['likeCount'] as num?)?.toInt() ?? 0,
         comments: (j['commentCount'] as num?)?.toInt() ?? 0,
         shares: (j['shareCount'] as num?)?.toInt() ?? 0,
@@ -2377,6 +2458,8 @@ class RzSync {
             name: j['music'] as String? ?? 'Original audio',
             artist: '${j['authorName'] ?? 'Original audio'}',
             original: true),
+        // v4.7.0 — the attached song rides the mesh too.
+        audioPath: _portableAudio(j['audioPath']),
         likes: (j['likeCount'] as num?)?.toInt() ?? 0,
         comments: (j['commentCount'] as num?)?.toInt() ?? 0,
         shares: (j['shareCount'] as num?)?.toInt() ?? 0,
@@ -2389,6 +2472,15 @@ class RzSync {
       dbgCloud('reel parse: $e');
       return null;
     }
+  }
+
+  /// v4.7.0 — an audio ref that can play on ANY device: bundled asset or
+  /// a vault manifest. Raw device paths are mine-only — never portable.
+  String? _portableAudio(dynamic v) {
+    final s = '$v';
+    if (s.isEmpty || s == 'null') return null;
+    if (s.startsWith('asset:') || s.startsWith('vault://')) return s;
+    return null;
   }
 
   // ─────────────────────────────── MEDIA PIPELINE ──
@@ -2421,6 +2513,22 @@ class RzSync {
       return await RzChunkVault.I.publishFile(f.path, mime: mime);
     } catch (e) {
       dbgCloud('uploadImageFile: $e');
+      return null;
+    }
+  }
+
+  /// v4.7.0 — publish an audio track into the 3GB vault → vault:// ref.
+  /// The attached song of a post/reel travels the mesh like every medium
+  /// (raw device paths NEVER leave the phone — they died as "file not
+  /// found" on every other device).
+  Future<String?> uploadAudioFile(String path,
+      {String mime = 'audio/mp4'}) async {
+    try {
+      final f = File(path);
+      if (!f.existsSync()) return null;
+      return await RzChunkVault.I.publishFile(path, mime: mime);
+    } catch (e) {
+      dbgCloud('uploadAudioFile: $e');
       return null;
     }
   }

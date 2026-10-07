@@ -127,6 +127,11 @@ class RzMesh {
   int bytesOut = 0; // sent on our links (all envelopes)
   int bytesIn = 0; // chunk payload bytes received
   int chunkBytesIn = 0; // media chunk bytes received only
+  // v4.7.0 REAL TRANSPORT SPLIT — FLAREX Direct is a local mesh with
+  // internet as the fallback door; these counters PROVE where the bytes
+  // actually travel (shown live in NET HUB).
+  int bytesLanOut = 0; // bytes over same-subnet (WiFi/LAN) links
+  int bytesWanOut = 0; // bytes over routed (internet) links
   DateTime _throughputWindowStart = DateTime.now();
   int _windowBytes = 0;
   double _lastThroughputBps = 0;
@@ -911,6 +916,16 @@ class RzMesh {
         media.add('$id');
       }
     }
+    // v4.7.0 TOMBSTONE GOSSIP — announce the newest explicit deletions so
+    // every peer removes exactly what the author deleted (a missing DB row
+    // alone must NEVER delete content — tombstones are the only removal).
+    final tombsRaw = RzNodeDB.I.peek('postsDeleted');
+    final deleted = <String, int>{};
+    if (tombsRaw is Map) {
+      tombsRaw.forEach((id, ts) {
+        deleted['$id'] = (ts is num) ? ts.toInt() : 0;
+      });
+    }
     // v4.3.0 GOSSIP v3 — stories, marketplace, events, rooms and comments
     // now travel the mesh too. The old manifest carried only posts/users/
     // media, so a story (or listing or room) shared on device A was NEVER
@@ -988,6 +1003,7 @@ class RzMesh {
       'liveComments': liveComments,
       'roomThreads': roomThreads,
       'lives': lives,
+      'deleted': deleted,
     });
   }
 
@@ -1049,6 +1065,15 @@ class RzMesh {
         missingMedia.add('$id');
       }
     }
+    // v4.7.0 — pull deletion tombstones we do not hold yet, then apply
+    // them to the live world (explicit removals only — nothing else ever
+    // deletes content on this device).
+    final myTombs = RzNodeDB.I.peek('postsDeleted');
+    ((j['deleted'] as Map?) ?? {}).forEach((id, ts) {
+      if (myTombs is! Map || !myTombs.containsKey('$id')) {
+        want.add('postsDeleted/$id');
+      }
+    });
     // v4.3.0 GOSSIP v3 — stories / market / events / rooms.
     final myStories = RzNodeDB.I.peek(RzDbPaths.nStories);
     ((j['stories'] as Map?) ?? {}).forEach((key, ts) {
@@ -1196,6 +1221,13 @@ class RzMesh {
         if (v is Map) {
           link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
         }
+      } else if (p.startsWith('postsDeleted/')) {
+        // v4.7.0 — tombstones are served like objects so deletions converge
+        // even on peers that were offline when the author deleted.
+        final v = RzNodeDB.I.peek(p);
+        if (v != null) {
+          link.send({'t': 'obj', 'from': _myId, 'path': p, 'data': v});
+        }
       } else if (p.startsWith('manifest/')) {
         final id = p.substring('manifest/'.length);
         final v = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$id');
@@ -1267,6 +1299,10 @@ class RzMesh {
           }
         });
       }
+    } else if (path.startsWith('postsDeleted/')) {
+      // v4.7.0 — deletion tombstones travel as objects so EVERY device
+      // removes exactly what the author deleted (and nothing else).
+      unawaited(RzNodeDB.I.put(path, data));
     } else if (path.startsWith('${RzDbPaths.nVaultManifests}/')) {
       // Remote media manifest — queue chunk fetches from this peer.
       unawaited(RzNodeDB.I.put(path, data));
@@ -1279,31 +1315,69 @@ class RzMesh {
     final chunks = (manifest['chunks'] as List? ?? []).map((e) => '$e');
     for (final hash in chunks) {
       if (!_vaultHasChunk(hash)) {
-        _pendingChunkRequests.add(hash);
+        // v4.7.0 PERSISTENT WANT — the want-set is re-drained every 15s
+        // until the chunk actually lands. The old fire-once request died
+        // with any link flap: the chunk was NEVER re-requested and the
+        // reel stayed "chunks are not on this device yet" forever.
+        _wantChunks[hash] ??= DateTime.now();
+        if (!_pendingChunkRequests.contains(hash)) {
+          _pendingChunkRequests.add(hash);
+        }
       }
     }
     await _drainChunkRequests();
   }
 
   final List<String> _pendingChunkRequests = [];
+  // v4.7.0 — hashes we still want (retried until satisfied or 2h old).
+  final Map<String, DateTime> _wantChunks = {};
+  Timer? _chunkRetryTimer;
+
+  void _ensureChunkRetryTimer() {
+    _chunkRetryTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+      _requeueUnsatisfiedChunks();
+    });
+  }
+
+  void _requeueUnsatisfiedChunks() {
+    if (_wantChunks.isEmpty) return;
+    final now = DateTime.now();
+    final cutoff = now.subtract(const Duration(hours: 2));
+    _wantChunks.removeWhere((hash, since) {
+      if (since.isBefore(cutoff)) return true; // give up after 2h
+      return _vaultHasChunk(hash); // satisfied — stop wanting
+    });
+    if (_wantChunks.isEmpty) return;
+    if (_pendingChunkRequests.isNotEmpty) return; // a drain is in flight
+    for (final hash in _wantChunks.keys) {
+      _pendingChunkRequests.add(hash);
+    }
+    unawaited(_drainChunkRequests());
+  }
 
   Future<void> _drainChunkRequests() async {
-    // v4.2.0 SPEED: spread requests across EVERY live link in parallel
-    // (up to 3) instead of funneling all of them through one best link —
-    // several peers serving different chunks simultaneously multiplies
-    // real throughput.
-    // v4.6.0 TURBO — up to 6 live links serve different chunks
-    // simultaneously (was 3). BitTorrent-style fan-out multiplies real
-    // throughput on every multi-peer chain.
+    if (_pendingChunkRequests.isEmpty) return;
+    _ensureChunkRetryTimer();
+    // v4.7.0 LAN-FIRST TRANSPORT — FLAREX Direct is a LOCAL mesh first:
+    // heavy media rides same-subnet links whenever one exists, and the
+    // routed (internet) links only carry the overflow. Order = LAN links
+    // first, then internet links (v4.2/v4.6 spread blindly).
+    int rank(_Link l) {
+      final p = l.peerId != null ? peers[l.peerId] : null;
+      final ip = p?.ip ?? '';
+      return _isLanAddr(ip) ? 0 : 1;
+    }
+
     final links = _links.values
         .where((l) => l.handshook && l.up)
-        .take(6)
-        .toList(growable: false);
-    if (links.isEmpty) return;
+        .toList()
+      ..sort((a, b) => rank(a).compareTo(rank(b)));
+    final fan = links.take(6).toList(growable: false);
+    if (fan.isEmpty) return; // want-set holds; the retry timer re-drains
     final reqs = List<String>.from(_pendingChunkRequests);
     _pendingChunkRequests.clear();
     for (var i = 0; i < reqs.length; i++) {
-      links[i % links.length]
+      fan[i % fan.length]
           .send({'t': 'chunk-req', 'from': _myId, 'hash': reqs[i]});
     }
   }
@@ -1314,6 +1388,7 @@ class RzMesh {
       final bytes = base64Decode('${j['b64'] ?? ''}');
       _noteBytesIn(bytes.lengthInBytes);
       _storeChunkLocal(hash, bytes);
+      _wantChunks.remove(hash); // v4.7.0 — satisfied, stop wanting
       RzRouter.I.delivered++;
       _events.add(MeshEvent(MeshEventType.chunkArrived,
           {'hash': hash, 'bytes': bytes.lengthInBytes}));
@@ -1641,7 +1716,20 @@ class _Link {
 
   final String? announcedId;
 
-  bool send(Map<String, dynamic> env) => side.send(env);
+  bool send(Map<String, dynamic> env) {
+    final ok = side.send(env);
+    if (ok && peerId != null) {
+      // v4.7.0 — classify every outbound byte by REAL transport.
+      final p = _mesh.peers[peerId];
+      final lan = p != null && _mesh._isLanAddr(p.ip);
+      if (lan) {
+        _mesh.bytesLanOut += env.toString().length;
+      } else {
+        _mesh.bytesWanOut += env.toString().length;
+      }
+    }
+    return ok;
+  }
 
   Future<void> kill() async {
     await side.close();

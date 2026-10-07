@@ -50,6 +50,12 @@ class RzChunkVault {
   int _poolBytes = 0;
   bool _provisioning = false;
 
+  // v4.7.0 — fires every time a chunk lands from the mesh, so waiting
+  // players/audio can auto-retry instead of showing "file not found".
+  final StreamController<String> _chunkArrivals =
+      StreamController<String>.broadcast();
+  Stream<String> get chunksArrived => _chunkArrivals.stream;
+
   int get quotaBytes => _quota;
   bool get isOpen => _opened;
 
@@ -217,6 +223,8 @@ class RzChunkVault {
     try {
       final bytes = await src.readAsBytes();
       return await publishBytes(bytes, mime: mime);
+    } on RzVaultFullException {
+      rethrow; // honest refusal travels to the caller
     } catch (e) {
       debugPrint('vault publish error: $e');
       return null;
@@ -225,6 +233,14 @@ class RzChunkVault {
 
   Future<String> publishBytes(Uint8List bytes, {String mime = 'video/mp4'}) async {
     if (!_opened) await open();
+    // v4.7.0 HONEST VAULT-FULL — the old engine silently DELETED the
+    // oldest chunks (LRU eviction) when the vault crossed its quota, so
+    // older reels/posts decayed into "file not found". NOTHING is ever
+    // auto-deleted now: a publish that would not fit is refused with a
+    // clear message — free space or top up the plan (₹60 / 3GB).
+    if (usedBytes + bytes.lengthInBytes > _quota) {
+      throw const RzVaultFullException();
+    }
     final manifestId =
         'vm_${DateTime.now().millisecondsSinceEpoch}_${bytes.length}';
     final hashes = <String>[];
@@ -247,7 +263,6 @@ class RzChunkVault {
       'access': DateTime.now().millisecondsSinceEpoch,
     };
     await RzNodeDB.I.put('${RzDbPaths.nVaultManifests}/$manifestId', manifest);
-    await _enforceQuota();
     return 'vault://$manifestId';
   }
 
@@ -278,22 +293,53 @@ class RzChunkVault {
       await _bumpAccess(manifestId);
       return cache.path;
     }
-    final sink = cache.openSync(mode: FileMode.write);
+    // v4.7.0 — the assembly itself can fail on a full disk; that must
+    // surface as an honest error (and NEVER as a missing chunk loop).
     try {
-      for (final h in chunks) {
-        final f = _chunkFile(h);
-        if (f == null || !f.existsSync()) {
-          sink.closeSync();
-          return null;
+      final sink = cache.openSync(mode: FileMode.write);
+      try {
+        for (final h in chunks) {
+          final f = _chunkFile(h);
+          if (f == null || !f.existsSync()) {
+            sink.closeSync();
+            return null;
+          }
+          final bytes = await f.readAsBytes();
+          sink.writeFromSync(bytes);
         }
-        final bytes = await f.readAsBytes();
-        sink.writeFromSync(bytes);
+      } finally {
+        sink.closeSync();
       }
-    } finally {
-      sink.closeSync();
+    } catch (e) {
+      lastResolveError =
+          'Media reassemble kora gelo na — device-e storage ache kina check korun.';
+      debugPrint('resolveToFile($manifestId): $e');
+      return null;
     }
     await _bumpAccess(manifestId);
     return cache.path;
+  }
+
+  /// v4.7.0 — honest reason for the last failed resolve (player shows it).
+  static String? lastResolveError;
+
+  // v4.7.0 — wired at boot: lets playback surfaces pull missing chunks
+  // from the mesh without an import cycle (rz_mesh imports this file).
+  static void Function(Map manifest)? _meshChunkRequester;
+  static void wireMeshChunkRequester(void Function(Map manifest) fn) {
+    _meshChunkRequester = fn;
+  }
+
+  /// The manifest map for [manifestId], or null when gossip has not
+  /// delivered it yet.
+  Map? manifestFor(String manifestId) {
+    final v = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$manifestId');
+    return v is Map ? v : null;
+  }
+
+  /// Ask the mesh for every chunk of [manifest] this device is missing.
+  void requestChunksFromMesh(Map manifest) {
+    _meshChunkRequester?.call(manifest);
   }
 
   Future<Uint8List?> readManifest(String manifestId) async {
@@ -334,6 +380,8 @@ class RzChunkVault {
     if (!_opened) await open();
     try {
       await _storeChunk(hash, bytes);
+      // v4.7.0 — announce the arrival so waiting players retry playback.
+      if (!_chunkArrivals.isClosed) _chunkArrivals.add(hash);
       return true;
     } catch (_) {
       return false;
@@ -412,42 +460,13 @@ class RzChunkVault {
       }
       await RzNodeDB.I.put('vault/poolBytes', _poolBytes);
     }
-    await _enforceQuota();
   }
 
-  /// LRU eviction: never touch chunks referenced by manifests with recent
-  /// access; evict stalest chunks until the vault fits the quota.
-  Future<void> _enforceQuota() async {
-    if (usedBytes <= _quota) return;
-    final manifests = RzNodeDB.I.peek(RzDbPaths.nVaultManifests);
-    final referenced = <String, int>{}; // hash → latest manifest access
-    if (manifests is Map) {
-      manifests.forEach((_, v) {
-        if (v is! Map) return;
-        final acc = (v['access'] as num?)?.toInt() ?? 0;
-        for (final h in (v['chunks'] as List? ?? [])) {
-          final key = '$h';
-          if ((referenced[key] ?? 0) < acc) referenced[key] = acc;
-        }
-      });
-    }
-    final order = _chunkAtime.entries.toList()
-      ..sort((a, b) {
-        final ra = referenced[a.key] ?? a.value.millisecondsSinceEpoch;
-        final rb = referenced[b.key] ?? b.value.millisecondsSinceEpoch;
-        return ra.compareTo(rb);
-      });
-    for (final e in order) {
-      if (usedBytes <= _quota) break;
-      final f = _chunkFile(e.key);
-      if (f == null) continue;
-      try {
-        if (f.existsSync()) await f.delete();
-      } catch (_) {}
-      _chunkSizes.remove(e.key);
-      _chunkAtime.remove(e.key);
-    }
-  }
+  /// v4.7.0 — the old LRU eviction DELETED chunks when the vault crossed
+  /// its quota (silent content loss: "reels auto file not found"). It is
+  /// GONE. Over-quota publishes are refused honestly instead; users free
+  /// space or top up the plan. Kept as a no-op for older call sites.
+  Future<void> _enforceQuota() async {}
 
   /// Drop reassembled playback cache (chunks stay).
   Future<void> clearCache() async {
@@ -479,6 +498,17 @@ class RzChunkVault {
   static String _hash(Uint8List bytes) =>
       base64Encode(sha256Bytes(bytes)).replaceAll('/', '_').replaceAll('+', '-')
           .substring(0, 32);
+}
+
+/// v4.7.0 — the vault is full. NOTHING was deleted to make room; the user
+/// must free space or top up the ₹60/3GB plan. Carries a Bengali message
+/// the UI can show directly.
+class RzVaultFullException implements Exception {
+  const RzVaultFullException();
+  @override
+  String toString() =>
+      'Vault full — 3GB reservoir bhora. Ager content delete korle ba '
+      'NET HUB theke +3GB top-up korun (kono content auto-delete hoy na).';
 }
 
 /// Stats snapshot for the vault screen.

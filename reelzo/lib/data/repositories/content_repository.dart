@@ -800,6 +800,8 @@ class ContentRepositoryImpl implements ContentRepository {
     // EVERYONE. v4.4.0 FIX: video media was NEVER uploaded — the create
     // sheet lets users pick videos for posts, but only m.type == 'image'
     // was vaulted, so every video post arrived dead on other devices.
+    // v4.7.0: the attached SONG is vaulted too — a device-local audio
+    // path can never play on another device ("audio file not found").
     if (RzSync.I.attached) {
       _cloud(() async {
         final cloudMedia = <MediaItem>[];
@@ -830,7 +832,22 @@ class ContentRepositoryImpl implements ContentRepository {
           }
           cloudMedia.add(MediaItem(type: m.type, src: src, aspect: m.aspect));
         }
-        await RzSync.I.pushPost(p.copyWith(media: cloudMedia));
+        var audio = p.audioPath;
+        if (audio != null &&
+            audio.startsWith('/') &&
+            !audio.startsWith('vault://')) {
+          final aref = await RzSync.I.uploadAudioFile(audio);
+          if (aref != null && aref.isNotEmpty) {
+            audio = aref;
+            final i = DemoData.I.posts.indexWhere((x) => x.id == p.id);
+            if (i >= 0) {
+              DemoData.I.posts[i] =
+                  DemoData.I.posts[i].copyWith(audioPath: aref);
+            }
+          }
+        }
+        await RzSync.I
+            .pushPost(p.copyWith(media: cloudMedia, audioPath: audio));
         await RzSync.I.bumpPostsCount(_meId, 1);
       }());
     }
@@ -871,10 +888,14 @@ class ContentRepositoryImpl implements ContentRepository {
     // survives restarts — temp picker paths do not), cover next, then the
     // network post. The local object is upgraded to the vault ref instantly
     // so playback works forever, even with zero peers around.
+    // v4.7.0: the attached SONG is vaulted and travels with the reel —
+    // before this the track was a device-local path that produced
+    // "Audio file is missing" on every other device.
     if (RzSync.I.attached) {
       _cloud(() async {
         String video = r.videoUrl ?? '';
         String cover = r.cover;
+        String? audio = r.audioPath;
         if (video.startsWith('/') && !video.startsWith('vault://')) {
           final ref = await RzSync.I.uploadVideoFile(video);
           if (ref != null && ref.isNotEmpty) {
@@ -899,6 +920,19 @@ class ContentRepositoryImpl implements ContentRepository {
             }
           }
         }
+        if (audio != null &&
+            audio.startsWith('/') &&
+            !audio.startsWith('vault://')) {
+          final aref = await RzSync.I.uploadAudioFile(audio);
+          if (aref != null && aref.isNotEmpty) {
+            audio = aref;
+            final i = DemoData.I.reels.indexWhere((x) => x.id == r.id);
+            if (i >= 0) {
+              DemoData.I.reels[i] =
+                  DemoData.I.reels[i].copyWith(audioPath: aref);
+            }
+          }
+        }
         if (video.isEmpty) return; // no transport for video yet — stays local
         await RzSync.I.pushPost(
           Post(
@@ -909,6 +943,7 @@ class ContentRepositoryImpl implements ContentRepository {
             hashtags: r.hashtags,
             location: r.location,
             music: r.audio.name,
+            audioPath: audio,
           ),
           isReel: true,
         );

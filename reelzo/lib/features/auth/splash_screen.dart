@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
+import '../../data/services/rz_vault.dart';
 import '../../models/user_model.dart' show RzUser;
 import '../../providers/auth_providers.dart';
 
@@ -50,6 +51,32 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     } catch (_) {
       session = ref.read(sessionProvider).valueOrNull;
     }
+
+    // v4.7.0 NEVER-BOUNCE GATE — the reported "app theke gure ashle abar
+    // login screen ashse" happened when a slow cold start (big world
+    // restore, DB compaction) out-ran both timeouts: the fallback read a
+    // STILL-LOADING session as null and routed to /login even though a
+    // valid identity sat on the device. Now: when the device HOLDS a
+    // persisted identity, the splash settles the restore here (bounded,
+    // then degrades offline) — /login is reachable ONLY when the device
+    // genuinely has no account.
+    if (session == null) {
+      try {
+        final persisted = await RzVault.I.hasPersistedIdentity();
+        if (persisted) {
+          try {
+            session = await ref
+                .read(authRepoProvider)
+                .restoreSession()
+                .timeout(const Duration(seconds: 12));
+          } catch (_) {}
+          if (session != null && mounted) {
+            ref.read(sessionProvider.notifier).adopt(session);
+          }
+        }
+      } catch (_) {}
+    }
+
     await Future.delayed(const Duration(milliseconds: 900));
     if (!mounted) return;
     if (session != null) {

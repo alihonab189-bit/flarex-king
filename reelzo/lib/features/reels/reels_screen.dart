@@ -278,11 +278,12 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
     if (_triedMusic) return; // one attempt per activation — no hot loop
     _triedMusic = true;
     final path = reel.audioPath!;
-    // Fail FAST when a DEVICE file is gone — never wait out a prepare
-    // timeout in silence (that read as "reel plays, audio doesn't").
-    // Bundled FLAREX KING tracks ('asset:...') ship inside the APK — always there.
-    final isBundled = path.startsWith('asset:');
-    if (!isBundled && !File(path).existsSync()) {
+    // v4.7.0 VAULT-AWARE RESOLVE — bundled tracks are instant; vault://
+    // tracks ask the mesh for missing chunks and wait up to 8s; device
+    // paths fail only when the file is REALLY gone. The old instant
+    // fail-fast showed "audio missing" for chunks that were seconds away.
+    final resolved = await resolveAudioToDevicePath(path);
+    if (resolved == null) {
       _failMusic();
       return;
     }
@@ -291,7 +292,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> {
       // Focus-free playback — NEVER fight the video's ExoPlayer again.
       await _musicPlayer!.setAudioContext(
           AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build());
-      await _musicPlayer!.play(rzAudioSource(path),
+      await _musicPlayer!.play(rzAudioSource(resolved),
           volume: muted ? 0.0 : 1.0);
       // VERIFY playback really started — some failures surface only async.
       await Future.delayed(const Duration(milliseconds: 700));

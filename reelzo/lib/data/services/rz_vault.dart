@@ -102,10 +102,27 @@ class RzVault {
   /// compaction, etc.) we KEEP the session instead of destroying it. The
   /// profile node is re-created automatically by the auth bootstrap, so the
   /// user never bounces back to the login screen.
+  ///
+  /// v4.7.0 DUAL PERSISTENCE — the identity is ALSO written into RzNodeDB
+  /// (vault/session). If SharedPreferences ever loses the keys (full-disk
+  /// write failure, aggressive cleaner), the session restores from the DB
+  /// copy — a signed-in user can NEVER fall back to the login screen.
   Future<bool> restore() async {
     final p = await SharedPreferences.getInstance();
     var uid = p.getString('rz_vault_uid');
-    final email = p.getString('rz_vault_email');
+    var email = p.getString('rz_vault_email');
+    // v4.7.0 — DB fallback when the SharedPreferences copy is gone.
+    if (uid == null || email == null) {
+      try {
+        final s = await _latestDbSession();
+        if (s != null) {
+          uid = s.$1;
+          email = s.$2;
+          await p.setString('rz_vault_uid', uid);
+          await p.setString('rz_vault_email', email);
+        }
+      } catch (_) {/* DB still opening — prefs may still carry the id */}
+    }
     if (uid == null || email == null) return false;
     // 16-digit (current) or 17-digit (legacy v4.0.x) addresses are valid.
     if (!RzId.valid(uid)) return false;
@@ -127,6 +144,46 @@ class RzVault {
     }
     _absorb(uid, email);
     return isSignedIn;
+  }
+
+  /// v4.7.0 — TRUE when this device holds a persisted identity (either
+  /// persistence layer). The splash uses it as a never-bounce gate: a
+  /// signed-in user is NEVER routed to the login screen while this is
+  /// true, no matter how slow the restore pipeline is.
+  Future<bool> hasPersistedIdentity() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final uid = p.getString('rz_vault_uid');
+      final email = p.getString('rz_vault_email');
+      if (uid != null && email != null && RzId.valid(uid)) return true;
+    } catch (_) {}
+    try {
+      final s = await _latestDbSession();
+      if (s != null) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  /// (uid, email) of the newest DB-recorded session, or null.
+  Future<(String, String)?> _latestDbSession() async {
+    final v = await RzNodeDB.I.get('vault/session');
+    if (v is! Map || v.isEmpty) return null;
+    String? bestUid;
+    String? bestEmail;
+    var bestTs = -1;
+    v.forEach((key, raw) {
+      if (raw is! Map) return;
+      final ts = (raw['ts'] as num?)?.toInt() ?? 0;
+      final uid = '${raw['uid'] ?? key}';
+      final email = '${raw['email'] ?? ''}';
+      if (RzId.valid(uid) && email.isNotEmpty && ts >= bestTs) {
+        bestTs = ts;
+        bestUid = uid;
+        bestEmail = email;
+      }
+    });
+    if (bestUid == null || bestEmail == null) return null;
+    return (bestUid!, bestEmail!);
   }
 
   // ── RECOVERY CODE RESET ────────────────────────────────────────────────
@@ -205,12 +262,25 @@ class RzVault {
     if (_uid == null) return;
     await p.setString('rz_vault_uid', _uid!);
     if (_email != null) await p.setString('rz_vault_email', _email!);
+    // v4.7.0 DUAL PERSISTENCE — the DB copy survives even a SharedPreferences
+    // wipe (full disk / cleaner apps); restore() falls back to it.
+    try {
+      await RzNodeDB.I.put('vault/session/$_uid', {
+        'uid': _uid,
+        'email': _email ?? '',
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {}
   }
 
   Future<void> clearPersisted() async {
     final p = await SharedPreferences.getInstance();
     await p.remove('rz_vault_uid');
     await p.remove('rz_vault_email');
+    try {
+      final uid = _uid;
+      if (uid != null) await RzNodeDB.I.remove('vault/session/$uid');
+    } catch (_) {}
   }
 
   void signOutLocal() {

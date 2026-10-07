@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -42,6 +43,8 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
   bool _failed = false;
   bool _created = false;
   bool _completedFired = false; // onCompleted fires ONCE per play-through
+  int _vaultRetries = 0; // v4.7.0 — chunk-arrival auto-retries
+  StreamSubscription<String>? _chunkSub;
   String _error = '';
   void Function()? _listener; // removed on dispose/recreate (no leaks)
 
@@ -78,6 +81,15 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
   void _create() {
     _created = true;
     _completedFired = false;
+    // v4.7.0 — a vault:// source that fails asks the mesh for its chunks
+    // right away (the player pulls its own media; no gossip-cycle luck).
+    if (widget.src.startsWith('vault://')) {
+      final id = widget.src.substring(8);
+      final man = RzChunkVault.I.manifestFor(id);
+      if (man != null && !RzChunkVault.I.hasAllChunks(id)) {
+        RzChunkVault.I.requestChunksFromMesh(man);
+      }
+    }
     setState(() {
       _failed = false;
       _error = '';
@@ -98,10 +110,17 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
       final path = await RzChunkVault.I.resolveToFile(manifestId);
       if (!mounted) return;
       if (path == null) {
+        // v4.7.0 — chunks missing: ASK THE MESH for them right now, then
+        // auto-retry as chunks land. The old code just showed an error
+        // and waited for a lucky gossip cycle ("reel play hocche na").
+        if (_vaultRetries < 8) {
+          _vaultRetries++;
+          _watchChunkArrivals(manifestId);
+        }
         setState(() {
           _failed = true;
-          _error =
-              'Media chunks are not on this device yet — link with the owner on FLAREX NET to pull them';
+          _error = RzChunkVault.lastResolveError ??
+              'Media chunks network theke ashtese — net theke ashle auto-play hobe';
         });
         return;
       }
@@ -114,6 +133,21 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
         });
       }
     }
+  }
+
+  /// v4.7.0 — request the missing chunks and retry playback when the last
+  /// one lands (capped; the subscription dies with the widget).
+  void _watchChunkArrivals(String manifestId) {
+    _chunkSub?.cancel();
+    _chunkSub = RzChunkVault.I.chunksArrived.listen((_) {
+      if (!mounted) return;
+      if (!RzChunkVault.I.hasAllChunks(manifestId)) return;
+      _chunkSub?.cancel();
+      _chunkSub = null;
+      Future.delayed(const Duration(milliseconds: 250), () {
+        if (mounted && _failed) _create();
+      });
+    });
   }
 
   void _buildController(String src) {
@@ -212,6 +246,7 @@ class _RzVideoPlayerState extends State<RzVideoPlayer>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _chunkSub?.cancel();
     if (_listener != null) _ctl?.removeListener(_listener!);
     _ctl?.dispose();
     super.dispose();

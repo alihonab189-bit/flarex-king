@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_colors.dart';
+import '../data/services/rz_chunk_vault.dart';
 import '../data/services/rz_node_db.dart';
 
 /// Universal media renderer — resolves network / local-file / asset sources
@@ -48,6 +50,7 @@ class RzMediaImage extends StatelessWidget {
     // Vault manifests (3GB chunk vault) + legacy rtdb:// refs
     if (src.startsWith('rtdb://') || src.startsWith('vault://')) {
       return _FetchedImage(
+        src: src,
         fetcher: () => RzNodeDB.I.fetchMedia(src),
         fit: f,
         width: width,
@@ -57,6 +60,7 @@ class RzMediaImage extends StatelessWidget {
     // Inline base64 data URL (real avatars / thumbnails)
     if (src.startsWith('data:')) {
       return _FetchedImage(
+        src: src,
         fetcher: () async => Uint8List.fromList(src.contains(',')
             ? base64Decode(src.split(',')[1])
             : <int>[]),
@@ -189,11 +193,13 @@ class RzMediaImage extends StatelessWidget {
 
 /// Fetches bytes asynchronously (rtdb:// refs / data: URLs) then renders.
 class _FetchedImage extends StatefulWidget {
+  final String src; // v4.7.0 — carried so the state can mesh-heal vault refs
   final Future<Uint8List?> Function() fetcher;
   final BoxFit fit;
   final double? width;
   final double? height;
   const _FetchedImage({
+    required this.src,
     required this.fetcher,
     required this.fit,
     this.width,
@@ -206,6 +212,8 @@ class _FetchedImage extends StatefulWidget {
 class _FetchedImageState extends State<_FetchedImage> {
   Uint8List? _bytes;
   bool _failed = false;
+  int _vaultRetries = 0; // v4.7.0 — chunk-arrival retries for vault:// tiles
+  StreamSubscription<String>? _chunkSub;
 
   @override
   void initState() {
@@ -215,7 +223,25 @@ class _FetchedImageState extends State<_FetchedImage> {
 
   Future<void> _load() async {
     try {
-      final b = await widget.fetcher();
+      var b = await widget.fetcher();
+      // v4.7.0 — vault:// tiles with missing chunks ASK the mesh for them
+      // and self-heal as chunks land (photos no longer stay broken when
+      // the bytes were seconds away on a peer).
+      if (b == null && widget.src.startsWith('vault://') && _vaultRetries < 6) {
+        _vaultRetries++;
+        final id = widget.src.substring(8);
+        final man = RzChunkVault.I.manifestFor(id);
+        if (man != null) {
+          RzChunkVault.I.requestChunksFromMesh(man);
+          _chunkSub ??= RzChunkVault.I.chunksArrived.listen((_) {
+            if (!mounted) return;
+            if (!RzChunkVault.I.hasAllChunks(id)) return;
+            _chunkSub?.cancel();
+            _chunkSub = null;
+            _load();
+          });
+        }
+      }
       if (mounted) {
         setState(() {
           _bytes = b;
@@ -225,6 +251,12 @@ class _FetchedImageState extends State<_FetchedImage> {
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
+  }
+
+  @override
+  void dispose() {
+    _chunkSub?.cancel();
+    super.dispose();
   }
 
   @override
