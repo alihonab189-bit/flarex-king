@@ -34,6 +34,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _error;
   String? _expectedOtp; // the generated verification code
 
+  // v4.7.1 ALADA ALADA PROFILE — profiles already authenticated on this
+  // device. One tap prefills the email (the password is STILL required —
+  // the chip is a shortcut, never a bypass).
+  List<({String uid, String email, int ts})> _saved = [];
+
   // ── FLAREX DIRECT AGREEMENT ─────────────────────────────────────────
   // FLAREX KING reserves 3GB of device storage for its media vault. Every
   // user ticks this agreement once at login — it is PERMANENT (persisted
@@ -46,6 +51,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     _loadDirect();
+    _loadSaved();
+  }
+
+  Future<void> _loadSaved() async {
+    try {
+      final s = await RzVault.I.savedAccounts();
+      if (mounted) setState(() => _saved = s);
+    } catch (_) {}
   }
 
   Future<void> _loadDirect() async {
@@ -358,6 +371,52 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 18),
+
+                  // v4.7.1 — saved profiles on this device: one tap fills
+                  // the email, the password still protects the account.
+                  if (_saved.isNotEmpty) ...[
+                    SizedBox(
+                      height: 44,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _saved.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (ctx, i) {
+                          final acc = _saved[i];
+                          return ActionChip(
+                            backgroundColor: RzColors.surface,
+                            side: BorderSide(
+                                color: RzColors.accent.withValues(alpha: 0.35)),
+                            avatar: CircleAvatar(
+                              radius: 11,
+                              backgroundColor:
+                                  RzColors.accent.withValues(alpha: 0.16),
+                              child: Text(
+                                  acc.email.isEmpty
+                                      ? '?'
+                                      : acc.email[0].toUpperCase(),
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w900,
+                                      color: RzColors.accent)),
+                            ),
+                            label: Text(acc.email.split('@').first,
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: RzColors.textPrimary)),
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() {
+                                      _email.text = acc.email;
+                                      _error = null;
+                                    }),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   ...[
                     AppTextField(

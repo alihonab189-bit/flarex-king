@@ -166,24 +166,57 @@ class RzVault {
 
   /// (uid, email) of the newest DB-recorded session, or null.
   Future<(String, String)?> _latestDbSession() async {
-    final v = await RzNodeDB.I.get('vault/session');
-    if (v is! Map || v.isEmpty) return null;
-    String? bestUid;
-    String? bestEmail;
-    var bestTs = -1;
-    v.forEach((key, raw) {
-      if (raw is! Map) return;
-      final ts = (raw['ts'] as num?)?.toInt() ?? 0;
-      final uid = '${raw['uid'] ?? key}';
-      final email = '${raw['email'] ?? ''}';
-      if (RzId.valid(uid) && email.isNotEmpty && ts >= bestTs) {
-        bestTs = ts;
-        bestUid = uid;
-        bestEmail = email;
+    final s = await savedAccounts();
+    if (s.isEmpty) return null;
+    return (s.first.uid, s.first.email);
+  }
+
+  /// v4.7.1 ALADA ALADA PROFILE — every account holding a session record
+  /// on this device, newest first. These are the switchable profiles: each
+  /// was fully authenticated here at some point (the record is only written
+  /// by [persist] after a real signIn/createAccount), so the device has
+  /// earned the right to switch between them without re-asking the password.
+  Future<List<({String uid, String email, int ts})>> savedAccounts() async {
+    final out = <({String uid, String email, int ts})>[];
+    try {
+      final v = await RzNodeDB.I.get('vault/session');
+      if (v is Map) {
+        v.forEach((key, raw) {
+          if (raw is! Map) return;
+          final uid = '${raw['uid'] ?? key}';
+          final email = '${raw['email'] ?? ''}';
+          final ts = (raw['ts'] as num?)?.toInt() ?? 0;
+          if (RzId.valid(uid) && email.isNotEmpty) {
+            out.add((uid: uid, email: email, ts: ts));
+          }
+        });
       }
-    });
-    if (bestUid == null || bestEmail == null) return null;
-    return (bestUid!, bestEmail!);
+    } catch (_) {}
+    out.sort((a, b) => b.ts.compareTo(a.ts));
+    return out;
+  }
+
+  /// v4.7.1 ALADA ALADA PROFILE — switch the active session to an account
+  /// this device already holds a session record for. The session record IS
+  /// the device's proof of a prior successful authentication (written only
+  /// by [persist] after a real credential check), so switching is instant
+  /// and offline — the same trust model as restoring a session on boot.
+  /// The vault record must still exist (a deleted account cannot be
+  /// switched into).
+  Future<void> switchToSession(String uid, String email) async {
+    final u = uid.trim();
+    final em = email.trim().toLowerCase();
+    if (!RzId.valid(u) || em.isEmpty) {
+      throw RzAuthException('switch', 'Unknown account.');
+    }
+    final rec = await _accountRecord(em);
+    if (rec == null) {
+      throw RzAuthException('EMAIL_NOT_FOUND',
+          'That account is no longer on this device — sign in again.');
+    }
+    final nodeId = '${rec['nodeId'] ?? rec['uid']}';
+    _absorb(RzId.valid(nodeId) ? nodeId : u, em);
+    await persist();
   }
 
   // ── RECOVERY CODE RESET ────────────────────────────────────────────────

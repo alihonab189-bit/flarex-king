@@ -75,8 +75,11 @@ class SessionNotifier extends AsyncNotifier<RzUser?> {
   }
 
   Future<void> switchAccount(String userId) async {
-    await ref.read(authRepoProvider).switchAccount(userId);
-    state = AsyncData(DemoData.I.userById(userId));
+    // v4.7.1 — the repo returns the freshly loaded profile; the world was
+    // already re-adopted (DemoData) inside _loadMeOrBootstrap.
+    final me = await ref.read(authRepoProvider).switchAccount(userId);
+    state = AsyncData(me);
+    ref.read(usersVersionProvider.notifier).state++;
   }
 
   Future<void> setAccountType(AccountType t) async {

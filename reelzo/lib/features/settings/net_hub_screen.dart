@@ -755,17 +755,9 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    OutlinedButton(
-                      onPressed: () async {
-                        await RzChunkVault.I.clearCache();
-                        if (mounted) {
-                          snackbar(context, 'Playback cache cleared');
-                        }
-                      },
-                      child: const Text('Clear cache',
-                          style: TextStyle(fontSize: 12)),
-                    ),
-                    const SizedBox(width: 10),
+                    // v4.7.1 — the "Clear cache" button is REMOVED (user
+                    // directive: it must not exist here). Playback cache
+                    // is managed by the engine; nothing here deletes media.
                     OutlinedButton(
                       onPressed: () => _quotaDialog(context),
                       child: const Text('Vault size',
@@ -1142,8 +1134,8 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
   /// actually confirmed a payment.
   Future<void> _topUpPlan() async {
     final vault = RzChunkVault.I;
-    if (vault.quotaBytes >= 8 * 1024 * 1024 * 1024) {
-      snackbar(context, 'Vault already at the 8GB maximum', error: true);
+    if (vault.quotaBytes >= RzChunkVault.maxQuota) {
+      snackbar(context, 'Vault already at the 5TB maximum', error: true);
       return;
     }
     final rzKey = await RzRazorpay.keyId();
@@ -1178,14 +1170,18 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
             error: true);
         return;
       }
-      await vault.setQuota(vault.quotaBytes + 3 * 1024 * 1024 * 1024);
+      // v4.7.1 — the grant is what the plan honestly received (the 5TB
+      // ceiling can clamp the last top-up; the ledger records the truth).
+      final before = vault.quotaBytes;
+      await vault.setQuota(before + 3 * 1024 * 1024 * 1024);
+      final granted = vault.quotaBytes - before;
       await RzNodeDB.I.put(
           '${RzDbPaths.nLedger}/rzp_${DateTime.now().millisecondsSinceEpoch}',
           {
             'kind': 'storage_topup',
             'gateway': 'razorpay',
             'amountRupees': 60,
-            'grantedBytes': 3 * 1024 * 1024 * 1024,
+            'grantedBytes': granted,
             'quota': vault.quotaBytes,
             'paymentId': res.paymentId,
             'orderId': res.orderId,
@@ -1208,11 +1204,13 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
     if (!launched) return; // honest refusal already shown by RzUpi
     final paid = await RzUpi.confirmPaid(context, amountLabel: '₹60');
     if (!paid) return; // nothing credited without confirmation
-    await vault.setQuota(vault.quotaBytes + 3 * 1024 * 1024 * 1024);
+    final before = vault.quotaBytes;
+    await vault.setQuota(before + 3 * 1024 * 1024 * 1024);
+    final granted = vault.quotaBytes - before;
     await RzNodeDB.I.put('${RzDbPaths.nLedger}/upi_${DateTime.now().millisecondsSinceEpoch}', {
       'kind': 'storage_topup',
       'amountRupees': 60,
-      'grantedBytes': 3 * 1024 * 1024 * 1024,
+      'grantedBytes': granted,
       'quota': vault.quotaBytes,
       'at': DateTime.now().millisecondsSinceEpoch,
     });
@@ -1346,7 +1344,24 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
     }
   }
 
+  /// v4.7.1 VAULT SIZE — the plan ladder: MINIMUM 3GB (1GB and 2GB are
+  /// GONE — they starved the mesh), top of the ladder 5TB. The current
+  /// plan is checked; picking one applies it live to this account.
   Future<void> _quotaDialog(BuildContext context) async {
+    final opts = <(int, String)>[
+      (3, '3 GB — minimum'),
+      (5, '5 GB'),
+      (10, '10 GB'),
+      (20, '20 GB'),
+      (50, '50 GB'),
+      (100, '100 GB'),
+      (200, '200 GB'),
+      (500, '500 GB'),
+      (1024, '1 TB'),
+      (2048, '2 TB'),
+      (5120, '5 TB — maximum'),
+    ];
+    final curGb = (RzChunkVault.I.quotaBytes / (1024 * 1024 * 1024)).round();
     final ok = await showDialog<int>(
       context: context,
       builder: (ctx) => SimpleDialog(
@@ -1357,23 +1372,43 @@ class _NetHubScreenState extends ConsumerState<NetHubScreen> {
                 fontSize: 16,
                 fontWeight: FontWeight.w900)),
         children: [
-          for (final gb in [1, 2, 3, 4, 6, 8])
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+            child: Text(
+                'Minimum 3GB · maximum 5TB — 1GB/2GB plans are no longer available.',
+                style: TextStyle(
+                    color: RzColors.textTertiary,
+                    fontSize: 11,
+                    height: 1.4)),
+          ),
+          for (final (gb, label) in opts)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx, gb),
-              child: Text('$gb GB',
-                  style: TextStyle(
-                      color: gb == (RzChunkVault.I.quotaBytes /
-                              (1024 * 1024 * 1024)).round()
-                          ? RzColors.accent
-                          : RzColors.textPrimary,
-                      fontWeight: FontWeight.w700)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(label,
+                        style: TextStyle(
+                            color: gb == curGb
+                                ? RzColors.accent
+                                : RzColors.textPrimary,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                  if (gb == curGb)
+                    const Icon(Icons.check_circle_rounded,
+                        size: 16, color: RzColors.accent),
+                ],
+              ),
             ),
         ],
       ),
     );
     if (ok != null) {
       await RzChunkVault.I.setQuota(ok * 1024 * 1024 * 1024);
-      if (mounted) snackbar(context, 'Vault set to $ok GB');
+      if (mounted) {
+        snackbar(context,
+            ok >= 1024 ? 'Vault set to ${ok ~/ 1024} TB' : 'Vault set to $ok GB');
+      }
     }
   }
 }

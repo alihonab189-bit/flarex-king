@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app.dart';
+import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
 import '../../data/demo/demo_data.dart';
@@ -162,8 +163,9 @@ class SettingsHubScreen extends ConsumerWidget {
               onTap: () => openTermsReader(context)),
           _NavTile(
               icon: Icons.info_outline_rounded,
+              // v4.7.1 — reads the ONE version source (was stale '4.4.0 (30)').
               label: 'Version',
-              sub: 'FLAREX KING 4.4.0 (30)',
+              sub: 'FLAREX KING ${AppConstants.version} (${AppConstants.build})',
               onTap: () => context.push('/settings/about')),
 
           _Group('Login'),

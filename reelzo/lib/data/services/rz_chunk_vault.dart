@@ -10,18 +10,20 @@ import 'rz_crypto.dart';
 import 'rz_native.dart';
 import 'rz_node_db.dart';
 import 'rz_paths.dart';
+import 'rz_vault.dart';
 
 
 /// FLAREX NET — the 3GB storage vault.
 ///
 /// On first launch FLAREX KING claims a dedicated vault on the device
-/// (default 3GB, user-adjustable 1–8GB). Every reel / photo / voice clip is
+/// (default 3GB — the plan minimum; up to 5TB at the top of the ladder).
+/// Every reel / photo / voice clip is
 /// split into 1MB chunks, each named by its SHA-256 content hash and sharded
 /// across vault directories. A manifest ties the chunks back together, so:
 ///  • big media never bloats the database
 ///  • identical chunks (memes, trending audio) are stored ONCE (dedupe)
 ///  • the mesh can fetch any single chunk from any peer that holds it
-///  • when the vault fills, least-recently-used chunks are evicted first
+///  • the vault NEVER auto-deletes (v4.7.0) — a full vault refuses honestly
 ///
 /// v4.6.3 REAL RESERVE — [provision] writes a real `vault.pool` file of the
 /// full quota size to the disk, so the 3GB is RESERVED ON THE DEVICE for the
@@ -36,6 +38,11 @@ class RzChunkVault {
 
   static const int chunkSize = 1024 * 1024; // 1MB
   static const int defaultQuota = 3 * 1024 * 1024 * 1024; // 3GB
+  // v4.7.1 VAULT RULES (user-ratified): the plan MINIMUM is 3GB — 1GB and
+  // 2GB vaults are forbidden (they starved the mesh and decayed reels).
+  // The plan MAXIMUM is 5TB — the top of the FLAREX storage ladder.
+  static const int minQuota = 3 * 1024 * 1024 * 1024; // 3GB — hard floor
+  static const int maxQuota = 5 * 1024 * 1024 * 1024 * 1024; // 5TB — ceiling
   static const int _poolBlock = 8 * 1024 * 1024; // 8MB write blocks
   static const int _freeHeadroom = 512 * 1024 * 1024; // keep 512MB spare
 
@@ -92,11 +99,25 @@ class RzChunkVault {
     _indexPool();
 
     // Quota preference (persisted in the DB engine).
+    // v4.7.1 — anything below the 3GB floor migrates UP to 3GB (the plan
+    // minimum is a promise, not a suggestion); anything above 5TB is
+    // clamped down. Quotas only ever grow here — nothing is deleted.
     final saved = await RzNodeDB.I.get('vault/quotaBytes');
-    if (saved is int && saved >= 512 * 1024 * 1024) {
-      _quota = saved;
-    } else {
+    if (saved is int && saved >= minQuota) {
+      _quota = saved.clamp(minQuota, maxQuota);
+    }
+    if (_quota != saved) {
       await RzNodeDB.I.put('vault/quotaBytes', _quota);
+    }
+    // Per-account plan: each user on this device carries their OWN quota
+    // (alada alada profile). The signed-in account's plan is the live one.
+    final uid = RzVault.I.uid;
+    if (uid != null && uid.isNotEmpty) {
+      final mine = await RzNodeDB.I.get('${RzDbPaths.nUserQuota}/$uid');
+      if (mine is int && mine >= minQuota) {
+        _quota = mine.clamp(minQuota, maxQuota);
+        await RzNodeDB.I.put('vault/quotaBytes', _quota);
+      }
     }
     await _indexExistingChunks();
     _opened = true;
@@ -259,6 +280,10 @@ class RzChunkVault {
       'mime': mime,
       'bytes': bytes.lengthInBytes,
       'chunks': hashes,
+      // v4.7.1 — WHO published this media. Per-account cleanup (account
+      // deletion on a shared device) removes only THIS owner's manifests;
+      // every other account's media stays untouched.
+      'owner': RzVault.I.uid ?? '',
       'createdAt': DateTime.now().millisecondsSinceEpoch,
       'access': DateTime.now().millisecondsSinceEpoch,
     };
@@ -440,9 +465,31 @@ class RzChunkVault {
     return v is Map ? v.length : 0;
   }
 
+  /// v4.7.1 — re-arm the plan for [uid] when the active account changes
+  /// (multi-account switch). Reads the account's own quota; accounts that
+  /// never set one keep the device plan (floored at 3GB). Never deletes —
+  /// only the GATE moves, content stays.
+  Future<void> loadQuotaFor(String? uid) async {
+    if (uid == null || uid.isEmpty) return;
+    if (!_opened) await open();
+    final mine = await RzNodeDB.I.get('${RzDbPaths.nUserQuota}/$uid');
+    if (mine is int && mine >= minQuota) {
+      _quota = mine.clamp(minQuota, maxQuota);
+      await RzNodeDB.I.put('vault/quotaBytes', _quota);
+    }
+  }
+
+  /// v4.7.1 — the plan is enforced at BOTH ends: minimum 3GB (1GB/2GB are
+  /// rejected — the mesh needs the reserve), maximum 5TB. When an account
+  /// is signed in, the quota is ALSO stored per-account so every user on
+  /// this device keeps their own separate storage plan.
   Future<void> setQuota(int bytes) async {
-    _quota = bytes.clamp(512 * 1024 * 1024, 8 * 1024 * 1024 * 1024);
+    _quota = bytes.clamp(minQuota, maxQuota);
     await RzNodeDB.I.put('vault/quotaBytes', _quota);
+    final uid = RzVault.I.uid;
+    if (uid != null && uid.isNotEmpty) {
+      await RzNodeDB.I.put('${RzDbPaths.nUserQuota}/$uid', _quota);
+    }
     // Shrink an oversized reserve honestly — a pool bigger than the quota
     // would be a lie about what the grid can claim from this device.
     if (_poolBytes > _quota) {
@@ -480,7 +527,57 @@ class RzChunkVault {
     }
   }
 
-  /// Full vault wipe (used by delete-account / reset flows). The reserve
+  /// v4.7.1 PER-ACCOUNT CLEANUP — delete-account removes ONLY the media
+  /// this account published: manifests owned by [uid] (legacy manifests
+  /// with no owner only when it is the LAST account on the device), then
+  /// every chunk file no surviving manifest references. Other accounts on
+  /// this device keep their own vault — nothing of theirs is touched.
+  Future<void> wipeForOwner(String uid) async {
+    if (!_opened) await open();
+    var otherSessions = 0;
+    final sess = RzNodeDB.I.peek('vault/session');
+    if (sess is Map) {
+      sess.forEach((k, v) {
+        if ('$k' != uid) otherSessions++;
+      });
+    }
+    final survivors = <String>{}; // chunk hashes other manifests still need
+    final manifests = RzNodeDB.I.peek(RzDbPaths.nVaultManifests);
+    if (manifests is Map) {
+      for (final id in manifests.keys.toList()) {
+        final m = manifests['$id'];
+        if (m is! Map) continue;
+        final owner = '${m['owner'] ?? ''}';
+        final mine = owner == uid || (owner.isEmpty && otherSessions == 0);
+        if (mine) {
+          await RzNodeDB.I.remove('${RzDbPaths.nVaultManifests}/$id');
+        } else {
+          final chunks = m['chunks'];
+          if (chunks is List) {
+            survivors.addAll(chunks.map((c) => '$c'));
+          }
+        }
+      }
+    }
+    // Chunk GC — only bytes nothing references anymore leave the device.
+    final dir = _chunksDir;
+    if (dir != null && dir.existsSync()) {
+      await for (final f in dir.list()) {
+        if (f is File) {
+          final h = f.uri.pathSegments.last.replaceAll('.chunk', '');
+          if (!survivors.contains(h)) {
+            try {
+              await f.delete();
+            } catch (_) {}
+          }
+        }
+      }
+    }
+    _chunkSizes.removeWhere((h, _) => !survivors.contains(h));
+    _chunkAtime.removeWhere((h, _) => !survivors.contains(h));
+  }
+
+  /// Full vault wipe (used by reset flows). The reserve
   /// is released too — the account is leaving, its 3GB goes back to the
   /// device.
   Future<void> wipeAll() async {
@@ -501,14 +598,14 @@ class RzChunkVault {
 }
 
 /// v4.7.0 — the vault is full. NOTHING was deleted to make room; the user
-/// must free space or top up the ₹60/3GB plan. Carries a Bengali message
-/// the UI can show directly.
+/// must free space or top up the plan (₹60 / +3GB, ladder tops out at 5TB).
+/// Carries a Bengali message the UI can show directly.
 class RzVaultFullException implements Exception {
   const RzVaultFullException();
   @override
   String toString() =>
-      'Vault full — 3GB reservoir bhora. Ager content delete korle ba '
-      'NET HUB theke +3GB top-up korun (kono content auto-delete hoy na).';
+      'Vault full — plan quota bhora. Ager content delete hoy na. NET HUB '
+      'theke +3GB top-up korun (₹60) — kono content kokhono auto-delete hoy na.';
 }
 
 /// Stats snapshot for the vault screen.

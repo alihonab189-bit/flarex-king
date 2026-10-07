@@ -27,7 +27,10 @@ abstract class AuthRepository {
   });
   Future<void> logout();
   Future<void> updateAccountType(AccountType type);
-  Future<void> switchAccount(String userId);
+  /// v4.7.1 — REAL multi-account: switch to another account that already
+  /// holds a session on this device (one tap, no password) and get its
+  /// profile back. Throws [RzAuthException] when there is no such session.
+  Future<RzUser> switchAccount(String userId);
   Future<void> deactivate();
   Future<void> deleteAccount();
   Future<void> setPrivate(bool value);
@@ -377,10 +380,27 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<void> switchAccount(String userId) async {
-    await logout();
-    throw RzAuthException(
-        'switch', 'Sign in with the other account to switch.');
+  Future<RzUser> switchAccount(String userId) async {
+    // v4.7.1 ALADA ALADA PROFILE — the old stub just logged out and threw
+    // ("Sign in with the other account to switch"). The REAL switcher:
+    // the device already holds an authenticated session record for this
+    // uid (vault/session/{uid}, written only after a real credential
+    // check), so switching is instant, offline, and password-free — the
+    // same trust model as boot-time session restore.
+    final saved = await RzVault.I.savedAccounts();
+    final hit = saved.where((s) => s.uid == userId).toList();
+    if (hit.isEmpty) {
+      throw RzAuthException('switch',
+          'No saved session for that account on this device — sign in once.');
+    }
+    await RzVault.I.switchToSession(userId, hit.first.email);
+    final me = await _loadMeOrBootstrap();
+    if (me == null) {
+      throw RzAuthException('profile', 'Could not load that account.');
+    }
+    // Re-arm THIS account's own storage plan (min 3GB — per-user quota).
+    await RzChunkVault.I.loadQuotaFor(userId);
+    return me;
   }
 
   @override
@@ -416,8 +436,10 @@ class AuthRepositoryImpl implements AuthRepository {
           }
         }
       }
-      // Wipe MY media vault (peer content survives on their devices).
-      await RzChunkVault.I.wipeAll();
+      // Wipe MY media vault — ONLY my manifests + my orphaned chunks.
+      // v4.7.1 PER-ACCOUNT CLEANUP: other accounts on this device keep
+      // their own vault intact (peer content survives on their devices).
+      await RzChunkVault.I.wipeForOwner(uid);
     }
     await RzVault.I.deleteAccount();
     await RzSync.I.detach();
