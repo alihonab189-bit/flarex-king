@@ -1089,3 +1089,21 @@ Stage Summary:
 - WHAT'S NEW sheet + REFERRAL (+1GB per mesh-verified join) are LIVE user features; vault rules untouched (3GB floor / 5TB ceiling / quota only grows / nothing deletes).
 - OPERATIONAL DISCOVERY (permanent asset for future wipes): SIGINT-cancel + setsid --fork client = way to run >10min builds in this sandbox; stub NDK toolchain now in scripts/ (stub_clang.sh) so cmake/strip never block again; org.gradle.configuration-cache must stay OFF (Flutter checker).
 - NEXT (user-registered): Play Store listing copy + FLAREX Box hardware pilot docs; 2-device field test of referral (signup with inviter's number → +1GB on inviter device) recommended.
+
+---
+Task ID: 11
+Agent: main (Super Z)
+Task: "Uptodown e publish korchi — Razorpay secret key lagbe naki? Next ki ki korte hobe" — Uptodown Launch Kit docx + Razorpay go-live answer + server repair. Bengali deliverable.
+
+Work Log:
+- SESSION-RESTART REPAIR: next-server (v16.1.3, pid 1078) had squatted :3000 again (26th time) — served stale v4.4.0 page; killed, scripts/serve_download.py relaunched via setsid --fork; verified page 200 + APK 200 + Range 206. download/ was missing v4.7.2 APK after restore — copied from public/ (md5 eb5f0d8aa467439388cf14dbe7ce942c matches worklog byte-for-byte; APK + cert intact).
+- RAZORPAY ANSWER (no code change): Secret Key must NOT be pasted in chat or anywhere — v4.6.5 Owner Setup (About → Version ×5) already takes Key ID + Secret on-device into the node DB; zero rebuild, zero code, keys never touch git. Documented the full test-then-live flow (rzp_test_ → KYC → rzp_live_).
+- UPTODOWN LAUNCH KIT (docx, Bengali): download/FLAREX-Uptodown-Launch-Kit.docx via docx skill — full chain read (SKILL.md → create.md → docx-js-core.md → design-system.md → common-rules.md → toc.md → scenes/report.md). Recipe R1 (Pure Paragraph Left) + DM-1 Deep Cyan (tech), calcTitleLayout/calcCoverSpacing/allNoBorders/16838-exact wrapper, cover section margin 0. Font Nirmala UI (Windows 8+ built-in Bengali, string form sets ascii/hAnsi/eastAsia/cs). 3 sections: cover (no footer) → TOC (Roman i) → body (Arabic restart 1, header + footer). 5 chapters: সারসংক্ষেপ / Uptodown ধাপে ধাপে (account→submit→review 1–5 days→updates, cert-unchanged rule) / রেডি-টু-পেস্ট লিস্টিং কপি (name+tagline, 80-char short desc EN+BN, full desc EN+BN paragraphs+8 feature bullets in copy-boxes, 6-shot screenshot checklist with Owner-Setup never-screenshot warning) / Razorpay লাইভ (৪.১–৪.৫ incl 3 hard security rules) / রোডম্যাপ টেবিল (কে করবে কখন).
+- TOOLING: scripts/uptodown_kit/{content.js,generate.js,patch_footers.py} + bun add docx@9.9.0. add_toc_placeholders.py --auto exit 0 (18 headings). patch_footers.py: sectPr-order footer mapping → footer1 PAGE \* ROMAN \* MERGEFORMAT, footer2 PAGE \* arabic \* MERGEFORMAT + empty <w:pgNumType/> removed.
+- POSTCHECK: first run caught double-break (TOC PageBreak + NEXT_PAGE section = blank page) → removed trailing PageBreak from TOC section → 0 errors, 8/9 pass (Nirmala UI font note is info-level, expected). LibreOffice PDF render verified: cover (dark cyan, accent bars, Bengali title) + TOC (dotted leaders, roman footer) + body (H1 teal, justified Bengali, page 1) all correct.
+
+Stage Summary:
+- DELIVERED: download/FLAREX-Uptodown-Launch-Kit.docx (Bengali launch kit: Uptodown steps + ready-to-paste listing copy EN/BN + Razorpay go-live + roadmap) + scripts/uptodown_kit/ toolchain.
+- RAZORPAY: no key ever leaves the phone — user answered directly in chat; test-mode flow can start today without KYC.
+- SERVER: :3000 back on serve_download.py (206-capable), v4.7.2 APK restored in download/.
+- NEXT (user): submit on Uptodown with chapter 2–3 copy, Razorpay KYC, 2-device field test; then give me the Uptodown URL → I add it to the download page.
