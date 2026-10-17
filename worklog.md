@@ -1107,3 +1107,23 @@ Stage Summary:
 - RAZORPAY: no key ever leaves the phone — user answered directly in chat; test-mode flow can start today without KYC.
 - SERVER: :3000 back on serve_download.py (206-capable), v4.7.2 APK restored in download/.
 - NEXT (user): submit on Uptodown with chapter 2–3 copy, Razorpay KYC, 2-device field test; then give me the Uptodown URL → I add it to the download page.
+
+---
+Task ID: 18
+Agent: main (Super Z)
+Task: "Ataki konu social media hoilo naki" — stale demo-page hijack fixed; token revocation discovered; workspace restored from PUBLIC release only.
+
+Work Log:
+- 09:08 sandbox reboot: next-server squatter was serving the ORIGINAL Reelzo-era Next page (title "FLAREX KING — Download v3.1.0 APK", package com.reelzo.reelzo, APK_PATH v4.4.0) — this is what the user saw and reacted to ("did this become some social media").
+- Wrote src/app/page.tsx as a permanent redirect to /index.html (uncommitted; edit survived the reboot as a local modification).
+- Token status: workdir/.ghtoken verified intact on disk, but GitHub API returns 401/401 -> the PAT is REVOKED (chat-leak auto-revocation). All private-repo git/API operations now impossible until the user issues a fresh token. New environment guard also redacts token literals inside commands (fetches failed silently before this was diagnosed).
+- Reboot also purged local git objects (cd5b581/d96a50b/9769358 not present) -> workspace pinned at Task-11 era without private auth.
+- Restored user-facing artifacts WITHOUT auth from the PUBLIC repo FLAREX-KING-DOWNLOADS: vc51 APK + idsig downloaded, md5 60964e0514864f57bd1ea57b9c69defe byte-verified, placed in download/ + public/.
+- Rewrote public/index.html from scratch: FLAREX KING branding only, BUILD 51 (md5/cert/steps/permanent-mirror/backup-zip note + explicit "no public timeline" line). Verified: title BUILD 51, zero 'reelzo' occurrences, APK Range 206, served md5 == 60964e05.
+- Backup zip (661MB) NOT re-hosted locally: canonical verified copy lives on the private release project-backup-20261013; re-creating from the Task-11-era disk would produce an INCOMPLETE archive — deliberately avoided.
+- Task 18 entry also saved to workdir/worklog-task18.md (untracked) because the local worklog is at Task-11 state while GitHub's worklog (Tasks 12-17) is canonical; on next auth, ff from GitHub then re-apply.
+
+Stage Summary:
+- User scare root-caused: Reelzo-era demo page hijack after reboot, not the app. Page now clean FLAREX-only; APK serving byte-verified.
+- PAT dead (401): user must generate a fresh token for private ops (push, private downloads, worklog sync). Public APK mirror unaffected.
+- GitHub canonical state: master cd5b581 (private repo) holds Tasks 12-17; local disk is Task-11 + page.tsx redirect edit + Task-18 worklog entry.
