@@ -1147,3 +1147,22 @@ Stage Summary:
 - DELIVERED: download/FLAREX-KING-v4.8.0.apk (vc42) + .idsig + FLAREX-KING-Project-Backup-20261118.zip + page/public sync + git commit d2df073.
 - USER'S THREE ASKS: (1) 3GB storage silo GONE (incl. legacy reserve cleanup), (2) login bounce FIXED with final-degrade guarantee, (3) MeSH networking GONE (stub + 8 files deleted + 521 sync lines cut).
 - NEXT (user): install v4.8.0 OVER the existing app (cert unchanged — data stays); Uptodown submission can use the same listing copy with the new build; Razorpay keys in Owner Setup are now irrelevant (UPI payee still configurable).
+
+---
+Task ID: 21
+Agent: main (Super Z)
+Task: "ghp_... GitHub e push koro" — private repo backup push with full privacy scrub.
+
+Work Log:
+- Repo root discovered = whole workspace (/home/z/my-project), 940 tracked files, NO remote, pack 294.69 MiB.
+- PRIVACY SCRUB (filter-repo, 2 passes, 81 commits rewritten): purged from ALL history — workdir/ks_backup.keystore + workdir/ksx/reelzo/android/reelzo-release.keystore (BOTH keystores), .env, scripts/old_session.env.bak, db/custom.db, workdir/binutils+rzstrip+debs, tool-results/, upload/, all *.apk + *.idsig blobs. Pack 294.69 -> 109.35 MiB, tracked 940 -> 447 files. History grep for keystore/.env/apk/ksx/debs = ZERO matches (proof).
+- Working tree restored post-filter (filter-repo deletes purged paths from disk too): keystore from /tmp backup (md5 d5b7138076d21ed8fd2563e4c54fca6a MATCH), .env, db/custom.db, scripts/old_session.env.bak; v4.7.1.apk + 2 idsig + upload images restored from pre-filter bundle (pre-filter-master.bundle 332MB kept in /tmp/push_backup as local emergency backup).
+- Uncommitted Task 20 state committed first (29 files: MeSH removal, vault quota removal, login final-degrade, pubspec 4.8.0+42) — then rewritten to 08a29ea by filter pass.
+- .gitignore hardened: *.keystore *.jks *.p12 *.env.bak *.apk *.idsig /workdir/ /tool-results/ /upload/ /db/.
+- GitHub: token verified (login alihonab189-bit, scopes repo+workflow); FOUND 2 PUBLIC repos on account (Reelzo 61KB July, Reelzo-App 1.5MB April) — NOT pushed there; created NEW PRIVATE repo alihonab189-bit/flarex-king; pushed master via credential-helper (token never in URL/config/disk).
+- VERIFIED: remote SHA == local SHA 08a29ea344096759adc4f5cfacdd818e99ff9d60 (MATCH), API "private": true, default branch master. Token unset from shell after use.
+
+Stage Summary:
+- DELIVERED: github.com/alihonab189-bit/flarex-king (PRIVATE) = full workspace backup incl. Task 20 source, worklog, scripts, page. NO keystore, NO .env, NO APK binaries in repo (any commit).
+- SAFETY: pre-filter bundle (full old history incl. keystores) ONLY in local /tmp/push_backup — never pushed anywhere.
+- OPEN FLAG for user: old PUBLIC repos Reelzo + Reelzo-App still on account (not touched — no permission); chat-pasted PAT should be revoked/rotated after this push.
