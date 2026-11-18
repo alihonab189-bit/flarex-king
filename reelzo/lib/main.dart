@@ -5,11 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
-import 'core/utils/audio_selection.dart';
+import 'core/utils/audio_selection.dart' show RzNodeDbMediaHook;
 import 'data/local/rz_store.dart';
 import 'data/services/rz_chunk_vault.dart';
-import 'data/services/rz_guard.dart';
-import 'data/services/rz_mesh.dart';
 import 'data/services/rz_node_db.dart';
 import 'data/services/rz_paths.dart';
 import 'data/services/rz_status.dart';
@@ -40,9 +38,8 @@ Future<void> main() async {
   );
 
   // v4.0.0 STARTUP CONTRACT — UI FIRST, ALWAYS.
-  // FLAREX NET is fully offline: the device database, the 3GB chunk vault
-  // and the mesh radios all boot in the background in milliseconds — there
-  // is no network handshake anywhere in the startup path.
+  // v4.8.0 — the mesh radios are gone entirely: the device database and
+  // the local chunk vault boot in the background in milliseconds.
   unawaited(_bootNet());
   runApp(ProviderScope(child: const ReelzoApp()));
 }
@@ -50,29 +47,22 @@ Future<void> main() async {
 Future<void> _bootNet() async {
   try {
     await RzNodeDB.I.open(); // own embedded database engine
-    await RzChunkVault.I.open(); // 3GB chunked media vault
+    await RzChunkVault.I.open(); // local chunked media vault
     await RzStatus.I.initialize();
-    // v4.4.0 GUARD — verified bans spread through the chain via the mesh.
-    RzGuard.wireBroadcast((env) => RzMesh.I.broadcastEnvelope(env));
   } catch (e) {
     debugPrint('bootNet: $e');
   }
   // Hook the sync engine's dataset merges into riverpod lookups — and
-  // v4.2.0: every merge marks the store dirty so content is flushed to
-  // disk within 400ms of ANY change (survives swipe-away / process kill).
+  // every merge marks the store dirty so content is flushed to disk
+  // within 400ms of ANY change (survives swipe-away / process kill).
   RzSync.onDatasetChanged = () {
     bumpDatasetVersion();
     RzStore.I.markDirty();
   };
-  // v4.7.0 — wire the media hooks so audio players can pull missing
-  // chunks from the mesh while the user is LOOKING at the content
-  // (the old fail-fast path showed "file not found" for seconds-away data).
-  RzMeshMediaHook.requestChunksImpl = (m) => RzMesh.I.requestManifestChunks(m);
+  // v4.8.0 — media hooks resolve from the LOCAL vault only. The mesh
+  // chunk-puller is gone; a missing chunk stays missing (nothing to pull).
   RzNodeDbMediaHook.manifestImpl = (id) {
     final v = RzNodeDB.I.peek('${RzDbPaths.nVaultManifests}/$id');
     return v is Map ? v : null;
   };
-  // v4.7.0 — the video player pulls its own missing chunks too.
-  RzChunkVault.wireMeshChunkRequester(
-      (m) => RzMesh.I.requestManifestChunks(m));
 }

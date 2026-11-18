@@ -9,7 +9,6 @@ import '../demo/demo_data.dart';
 import '../services/rz_chunk_vault.dart';
 import '../services/rz_node_db.dart';
 import '../services/rz_paths.dart';
-import '../services/rz_referral.dart';
 import '../services/rz_sync.dart';
 import '../services/rz_vault.dart';
 
@@ -282,13 +281,6 @@ class AuthRepositoryImpl implements AuthRepository {
     });
     DemoData.I.adoptRealUser(me);
     await RzSync.I.attach(uid);
-    // v4.7.2 — Jio-style growth: if the new account was invited, broadcast
-    // the mesh-verified +1GB claim to the inviter's FLAREX Number. Silent
-    // when no code was given; re-sent automatically if the inviter was
-    // offline (pending claim rides every attach until paid or stale).
-    if (referralCode != null && referralCode.trim().isNotEmpty) {
-      await RzReferral.I.sendClaim(referralCode);
-    }
     _current = me;
     return me;
   }
@@ -408,8 +400,6 @@ class AuthRepositoryImpl implements AuthRepository {
     if (me == null) {
       throw RzAuthException('profile', 'Could not load that account.');
     }
-    // Re-arm THIS account's own storage plan (min 3GB — per-user quota).
-    await RzChunkVault.I.loadQuotaFor(userId);
     return me;
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
@@ -39,7 +40,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     try {
       await ref
           .read(bootstrapProvider.future)
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 10));
     } catch (_) {}
     // Give the session itself its own settling window (it resolves fast —
     // identity is fully offline in the device vault).
@@ -47,7 +48,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     try {
       session = await ref
           .read(sessionProvider.future)
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 8));
     } catch (_) {
       session = ref.read(sessionProvider).valueOrNull;
     }
@@ -68,11 +69,34 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
             session = await ref
                 .read(authRepoProvider)
                 .restoreSession()
-                .timeout(const Duration(seconds: 12));
+                .timeout(const Duration(seconds: 20));
           } catch (_) {}
           if (session != null && mounted) {
             ref.read(sessionProvider.notifier).adopt(session);
           }
+        }
+      } catch (_) {}
+    }
+
+    // v4.8.0 FINAL DEGRADE — even if every restore path above timed out or
+    // threw, a persisted identity can NEVER reach the login screen: build
+    // a minimal offline profile straight from the stored identity and
+    // enter the app. The sync engine re-attaches in the background.
+    if (session == null) {
+      try {
+        final p = await SharedPreferences.getInstance();
+        final uid = p.getString('rz_vault_uid');
+        final email = p.getString('rz_vault_email');
+        if (uid != null && uid.isNotEmpty && email != null && email.isNotEmpty) {
+          final base = email.split('@').first;
+          session = RzUser(
+            id: uid,
+            username: base.toLowerCase(),
+            name: base.isEmpty ? 'FLAREX user' : base,
+            avatar: '',
+            email: email,
+          );
+          if (mounted) ref.read(sessionProvider.notifier).adopt(session);
         }
       } catch (_) {}
     }

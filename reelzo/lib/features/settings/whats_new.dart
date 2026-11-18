@@ -21,53 +21,43 @@ class RzWhatsNew {
   static const List<({IconData icon, Color color, String title, String body})>
       items = [
     (
-      icon: Icons.shield_rounded,
-      color: RzColors.success,
-      title: 'Ar kichui muche jabe na',
-      body: 'Post, reel, story, gaan — kono media ar auto-delete hobe na. '
-          'Apni nijei delete korle seta tombstone diye jay — tokhoni jay.',
+      icon: Icons.power_off_rounded,
+      color: RzColors.textSecondary,
+      title: 'MeSH networking puro sora',
+      body: 'Peer discovery, relay, gossip — sob device-to-device networking '
+          'sora hoye geche. App ekhon puro device-local: apnar kono data '
+          'ar kothao jay na, kono socket khule na.',
     ),
     (
       icon: Icons.storage_rounded,
-      color: RzColors.brandViolet,
-      title: 'Vault niyom — minimum 3GB, maximum 5TB',
-      body: '1GB/2GB ar thakbe na. 3GB free floor fixed; ₹60/3GB top-up '
-          'kore 5TB porjonto upore uthte paren. Quota kokhono kome na.',
-    ),
-    (
-      icon: Icons.group_rounded,
-      color: RzColors.accentPink,
-      title: 'Alada alada profile',
-      body: 'Ek phone e joto gulo account — Switch account e password '
-          'abar dite hobe na. Prottek account er vault plan alada.',
-    ),
-    (
-      icon: Icons.bolt_rounded,
-      color: RzColors.brandAmber,
-      title: 'Mesh self-heal media',
-      body: 'Reel, gaan, story netak hole FLAREX Direct nijei missing '
-          'chunk ene abar chalu kore — retry thik ache, auto-play hoy.',
-    ),
-    (
-      icon: Icons.block_rounded,
-      color: RzColors.textSecondary,
-      title: 'Clear cache button sora',
-      body: 'Cache moh kono kichu chilo na — button-i sorano hoyeche. '
-          'Apnar media ekhon app nijei kokhono chhute dibe na.',
-    ),
-    (
-      icon: Icons.credit_card_rounded,
-      color: RzColors.info,
-      title: 'Razorpay top-up',
-      body: 'Card, UPI, wallet, netbanking — ₹60/3GB top-up ekhon real '
-          'Razorpay checkout e. UPI intent fallback hishebe ache-i.',
-    ),
-    (
-      icon: Icons.card_giftcard_rounded,
       color: RzColors.success,
-      title: 'REFERRAL — bondhu anle +1GB',
-      body: 'Apnar 16-digit FLAREX Number share korun. Bondhu join korle '
-          'mesh-verified claim e apnar vault +1GB bere jay. Jio style.',
+      title: '3GB quota silo sora — storage ekhon free',
+      body: '₹60 top-up, 3GB–5TB plan, quota gate — sob muche geche. '
+          'Storage ekhon device er nijer disk er upor: joto dorkar toto '
+          'nachon. Kichui kokhono auto-delete hoy na. Purano 3GB reserve '
+          'file-o muche apnar jayga ferot diye deya hoyeche.',
+    ),
+    (
+      icon: Icons.login_rounded,
+      color: RzColors.accent,
+      title: 'Login screen ar bare bare ashbe na',
+      body: 'Ekbar login korlei thakbe — app theke gure giye ashleo, '
+          'phone reboot holeo session thakbe. Login screen ashe sudhu '
+          'jokhon apni nije logout koren.',
+    ),
+    (
+      icon: Icons.call_end_rounded,
+      color: RzColors.accentPink,
+      title: 'Calls sora (mesh call engine chilo)',
+      body: 'Call feature mesh er upor chilo — mesh sora hoyeche bole '
+          'call-o sora. Chat, voice note, sob agey moto kaj kore.',
+    ),
+    (
+      icon: Icons.credit_card_off_rounded,
+      color: RzColors.info,
+      title: 'Razorpay gateway sora',
+      body: 'Storage top-up chhara Razorpay ar kichu korte na — setai '
+          'sora. Sports subscription ar live tips agey moto UPI diye.',
     ),
   ];
 

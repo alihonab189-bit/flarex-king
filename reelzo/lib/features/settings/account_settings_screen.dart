@@ -142,19 +142,11 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
 
   // ── v4.7.1 ALADA ALADA PROFILE — the REAL multi-account switcher ──
   //
-  // The v4.4.0 panel was honest about being single-account because the
-  // old switcher was destructive theatre. The engine now holds REAL
-  // per-account session records (vault/session/{uid}), a REAL password-free
-  // switch path (RzVault.switchToSession), and a REAL per-account storage
-  // plan (min 3GB / max 5TB) — so the switcher is back, and it works.
-  String _planLabel(String uid) {
-    final v = RzNodeDB.I.peek('${RzDbPaths.nUserQuota}/$uid');
-    final b = v is int ? v : RzChunkVault.defaultQuota;
-    final gb = b / (1024 * 1024 * 1024);
-    if (gb >= 1024) return '${(gb / 1024).toStringAsFixed(gb % 1024 == 0 ? 0 : 1)} TB plan';
-    return '${gb.toStringAsFixed(gb == gb.roundToDouble() ? 0 : 1)} GB plan';
-  }
-
+  // The engine holds REAL per-account session records
+  // (vault/session/{uid}) and a REAL password-free switch path
+  // (RzVault.switchToSession). v4.8.0 — the per-account storage plan is
+  // gone (the 3GB vault silo was removed); profiles still stay fully
+  // separate.
   Future<void> _switchAccountSheet() async {
     final saved = await RzVault.I.savedAccounts();
     if (!mounted) return;
@@ -190,7 +182,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
                   'Profiles are fully separate — each account keeps its own '
-                  'posts, vault plan and session on this phone.',
+                  'posts and session on this phone.',
                   style: TextStyle(
                       color: RzColors.textTertiary,
                       fontSize: 11,
@@ -215,7 +207,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800)),
                 subtitle: Text(
-                    '${acc.uid.substring(acc.uid.length - 6)} · ${_planLabel(acc.uid)}',
+                    acc.uid.substring(acc.uid.length - 6),
                     style: const TextStyle(
                         color: RzColors.textTertiary, fontSize: 10.5)),
                 trailing: acc.uid == activeUid
@@ -327,7 +319,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                     color: RzColors.textPrimary)),
-            subtitle: Text('${me.accountType.name} · ${_planLabel(RzVault.I.uid ?? '')}'),
+            subtitle: Text(me.accountType.name),
             trailing: Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

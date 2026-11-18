@@ -6,7 +6,6 @@ import '../../features/auth/login_screen.dart';
 import '../../features/auth/onboarding_screen.dart';
 import '../../features/auth/signup_screen.dart';
 import '../../features/auth/splash_screen.dart';
-import '../../features/chat/call_screen.dart';
 import '../../features/chat/chat_list_screen.dart';
 import '../../features/chat/chat_screen.dart';
 import '../../features/chat/group_screens.dart';
@@ -40,7 +39,6 @@ import '../../features/sports/subscription_screen.dart';
 import '../../features/settings/account_settings_screen.dart';
 import '../../features/settings/about_screen.dart';
 import '../../features/settings/help_support_screen.dart';
-import '../../features/settings/net_hub_screen.dart';
 import '../../features/settings/notification_settings_screen.dart';
 import '../../features/settings/privacy_settings_screen.dart';
 import '../../features/settings/security_settings_screen.dart';
@@ -116,12 +114,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           builder: (c, s) =>
               PostDetailScreen(postId: s.pathParameters['id']!)),
       GoRoute(path: '/chat/:id', builder: (c, s) => ChatScreen(id: s.pathParameters['id']!)),
-      GoRoute(
-          path: '/call/:id',
-          builder: (c, s) => CallScreen(
-                peerId: s.pathParameters['id']!,
-                video: s.uri.queryParameters['video'] == '1',
-              )),
       GoRoute(path: '/story/:userId', builder: (c, s) => StoryViewerScreen(userId: s.pathParameters['userId']!)),
       // Sponsored story (ads) — full-screen, opened from the tray tile.
       GoRoute(
@@ -175,7 +167,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/monetization', builder: (c, s) => const MonetizationScreen()),
       GoRoute(path: '/promotions', builder: (c, s) => const PromotionsScreen()),
       GoRoute(path: '/settings', builder: (c, s) => const SettingsHubScreen()),
-      GoRoute(path: '/net', builder: (c, s) => const NetHubScreen()),
       GoRoute(path: '/settings/privacy', builder: (c, s) => const PrivacySettingsScreen()),
       GoRoute(path: '/settings/security', builder: (c, s) => const SecuritySettingsScreen()),
       GoRoute(path: '/settings/notifications', builder: (c, s) => const NotificationSettingsScreen()),

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -16,17 +15,10 @@ import '../../models/user_model.dart';
 import '../demo/demo_data.dart';
 import '../demo/demo_social.dart'
     show AudioRoom, Fundraiser, MarketItem, RzEvent;
-import 'rz_agent.dart';
-import 'rz_call.dart';
 import 'rz_chunk_vault.dart';
-import 'rz_crypto.dart';
-import 'rz_guard.dart';
 import 'rz_mesh.dart';
-import 'rz_native.dart';
 import 'rz_node_db.dart';
 import 'rz_paths.dart';
-import 'rz_referral.dart';
-import 'rz_router.dart';
 import 'rz_status.dart';
 import 'rz_vault.dart' show dbgCloud;
 
@@ -101,59 +93,17 @@ class RzSync {
     }
 
     // Boot the mesh with my real identity.
-    final me = DemoData.I.userById(uid);
-    await RzMesh.I.start(
-      nodeId: uid,
-      name: me.name,
-      handle: me.username,
-    );
-    RzMesh.wireDelivery(_deliver);
+    // v4.8.0 — MESH REMOVED. Only the LOCAL sync engine boots now: the
+    // database listeners below keep every screen reactive and the chunk
+    // vault keeps local media working. Nothing dials, binds or gossips.
     RzNodeDB.wireVaultPublisher(_vaultPublish);
     RzNodeDB.wireVaultFetcher(_vaultFetch);
-    RzMesh.wireChunkStore(
-      store: RzChunkVault.I.storeChunkRaw,
-      has: RzChunkVault.I.hasChunk,
-      file: RzChunkVault.I.chunkFile,
-    );
 
     RzStatus.I.startPresence(uid);
-    // v4.4.0 — real delivery receipts: mesh acks flip message ticks.
-    RzMesh.wireChatAck(_onChatAck);
-    // v4.4.0 — missed calls leave a real trace in the thread + history.
-    RzCallService.wireMissedCall((peerId, video, callId) async {
-      final ids = [_uid ?? '', peerId]..sort();
-      final chatId = 'dm_${ids.first}_${ids[1]}';
-      final now = DateTime.now().millisecondsSinceEpoch;
-      await RzNodeDB.I.patch({
-        '${RzDbPaths.nChats}/$chatId/msgs/m_missed_$callId': {
-          'from': peerId,
-          'kind': 'call',
-          'text': video ? 'Missed video call' : 'Missed voice call',
-          'missed': true,
-          'ts': now,
-        },
-        '${RzDbPaths.nUserChats}/$_uid/$chatId': {'lastTs': now},
-      });
-    });
-    // v4.3.0 — bind the REAL call engine to my FLAREX number.
-    RzCallService.I.bind(uid);
-    // v4.2.0 — wake the Smart AI Agent. Every device now runs its own
-    // autonomous network intelligence (heal / deliver / prefetch / guard).
-    RzAgent.I.start();
-    // v4.4.0 GUARD — load persisted bans/quarantines; enforce chain truth.
-    unawaited(RzGuard.I.load());
-    // v4.7.2 REFERRAL — my pending +1GB claim rides every attach until the
-    // inviter's device pays it (or it goes honestly stale after 7 days).
-    unawaited(RzReferral.I.clearPendingIfStale());
-    unawaited(RzReferral.I.resendPendingIfAny());
-    // v4.4.0 CHAIN RUNTIME — the three login permissions (nearby / storage /
-    // battery) plus the persistent "FLAREX DIRECT is running" service.
-    // Ask-dialogs only fire once per install (persisted flag).
-    unawaited(RzNative.ensureChainRuntime());
     _expireTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _expireStale();
     });
-    dbgCloud('engine attached to $uid (FLAREX NET)');
+    dbgCloud('engine attached to $uid (local-first, no mesh)');
   }
 
   Future<void> detach() async {
@@ -163,7 +113,6 @@ class RzSync {
     _subs.clear();
     _expireTimer?.cancel();
     RzStatus.I.stopPresence();
-    RzAgent.I.stop();
     _uid = null;
   }
 
@@ -1409,8 +1358,6 @@ class RzSync {
         'ts': now,
         'members': members,
         'fromName': DemoData.I.userById(_uid ?? '').name,
-      }).then((sent) {
-        if (!sent) RzRouter.I.bumpOutbox(member, 1);
       }));
     }
   }
@@ -1490,19 +1437,6 @@ class RzSync {
 
   /// The receiving device confirmed a chat message — flip the sender's
   /// tick to 'delivered' locally (in-memory + DB so it survives restarts).
-  void _onChatAck(String chatId, String mid) {
-    final d = DemoData.I;
-    final i = d.conversations.indexWhere((c) => c.id == chatId);
-    if (i < 0) return;
-    final c = d.conversations[i];
-    final idx = c.messages.indexWhere((m) => m.id == mid);
-    if (idx < 0 || c.messages[idx].status == MessageStatus.read) return;
-    final msgs = [...c.messages];
-    msgs[idx] = msgs[idx].copyWith(status: MessageStatus.delivered);
-    d.conversations[i] = c.copyWith(messages: msgs);
-    unawaited(RzNodeDB.I
-        .put('${RzDbPaths.nChats}/$chatId/msgs/$mid/ack', true));
-  }
 
   Future<void> pushChatMeta(String chatId, Map<String, dynamic> meta) =>
       RzNodeDB.I.patch(
@@ -1721,384 +1655,9 @@ class RzSync {
           'detail': detail,
           'ts': DateTime.now().millisecondsSinceEpoch
         });
-    // v4.4.0 SMART REPORT — the Guardian verifies: 2 DISTINCT reporters (or
-    // one severe report) → instant chain-wide ban. Feed my own report in,
-    // then tell every peer so distinct reporters converge chain-wide.
-    unawaited(RzGuard.I.report(
-        targetId: target, reason: reason, reporterId: _uid ?? ''));
-    final env = <String, dynamic>{
-      't': 'guard-report',
-      'target': target,
-      'reason': reason,
-      'by': _uid,
-      'ts': DateTime.now().millisecondsSinceEpoch,
-    };
-    env['sig'] = envelopeSig(env);
-    RzMesh.I.broadcastEnvelope(env);
   }
 
   // ───────────────────────────── MESH INBOUND DELIVERY ──
-  Future<void> _deliver(Map<String, dynamic> env) async {
-    final t = '${env['t'] ?? ''}';
-    final from = '${env['from'] ?? ''}';
-    try {
-      switch (t) {
-        case 'guard-report':
-          // v4.4.0 — a peer's report joined the chain. The Guardian counts
-          // DISTINCT reporters across devices; two agree → ban everywhere.
-          if ('${env['target'] ?? ''}'.isNotEmpty) {
-            unawaited(RzGuard.I.report(
-              targetId: '${env['target']}',
-              reason: '${env['reason'] ?? ''}',
-              reporterId: '${env['by'] ?? from}',
-            ));
-          }
-          break;
-        case 'msg':
-          await _deliverChatMessage(env, from);
-          break;
-        case 'notify':
-          await _deliverNotification(env, from);
-          break;
-        case 'frame':
-          // v4.4.0: guests stream into their own sub-node (g_<uid>) so a
-          // multi-host live renders every camera; hosts use 'f'.
-          final sub = '${env['sub'] ?? 'f'}';
-          await RzNodeDB.I.put(
-              '${RzDbPaths.nLiveFrames}/${env['liveId']}/$sub',
-              {'b64': env['b64'], 'ts': env['ts']});
-          break;
-        case 'room-audio':
-          await RzNodeDB.I.put(
-              '${RzDbPaths.nRoomAudio}/${env['roomId']}/${env['seq']}',
-              {
-                'uid': env['uid'],
-                'b64': env['b64'],
-                'ts': env['ts'],
-              });
-          break;
-        case 'room-comment':
-          await RzNodeDB.I.put(
-              '${RzDbPaths.nRoomThreads}/${env['roomId']}/c_${env['ts']}',
-              {
-                'uid': env['uid'],
-                'name': env['name'],
-                'text': env['text'],
-                'ts': env['ts'],
-              });
-          break;
-        case 'story-seen':
-          // v4.3.0 — the story OWNER records the remote viewer locally.
-          if ('${env['ownerId'] ?? ''}' == _uid) {
-            await RzNodeDB.I.patch({
-              '${RzDbPaths.nStories}/$_uid/${env['storyId']}/seenBy/${env['viewer']}':
-                  true,
-            });
-          }
-          break;
-        case 'sig':
-          // v4.3.0 REAL CALLS — call signalling now lands in the call
-          // service directly (the old path only wrote a DB record that
-          // nothing ever read, so calls never rang on the peer).
-          await RzCallService.I.onSignal(from, env);
-          break;
-        case 'call-audio':
-          await RzCallService.I.onCallAudio(env);
-          break;
-        case 'call-frame':
-          await RzCallService.I.onCallFrame(env);
-          break;
-        case 'live-comment':
-          await RzNodeDB.I.put(
-              '${RzDbPaths.nLiveComments}/${env['liveId']}/lc_${env['ts']}',
-              {
-                'uid': env['uid'],
-                'name': env['name'],
-                'text': env['text'],
-                'ts': env['ts'],
-              });
-          break;
-        // ── v4.4.0: real-time social + live + chat control envelopes ──
-        case 'follow-req':
-          // A private-account follow request reached its target.
-          if (from != _uid) {
-            await RzNodeDB.I.put(
-                '${RzDbPaths.nFollowRequests}/$_uid/$from', {
-              'from': from,
-              'ts': DateTime.now().millisecondsSinceEpoch,
-            });
-            await _deliverNotification({
-              'kind': 'followRequest',
-              'fromName': env['fromName'],
-              'from': from,
-            }, from);
-          }
-          break;
-        case 'follow-accept':
-          // The owner accepted MY request: add the edge on my side too.
-          if (from != _uid) {
-            await RzNodeDB.I.patch({
-              '${RzDbPaths.nFollows}/$from/followers/$_uid': true,
-              '${RzDbPaths.nFollows}/$_uid/following/$from': true,
-              '${RzDbPaths.nFollowRequests}/$from/$_uid': null,
-            });
-            final counts = await _readCounts(from);
-            await RzNodeDB.I.patch({
-              '${RzDbPaths.nUsers}/$from/followers': counts.$1 + 1,
-              '${RzDbPaths.nUsers}/$_uid/following':
-                  (await _readCounts(_uid!)).$2 + 1,
-            });
-            await _deliverNotification({
-              'kind': 'followAccept',
-              'fromName': env['fromName'] ?? '',
-              'from': from,
-            }, from);
-          }
-          break;
-        case 'follow-req-del':
-          await RzNodeDB.I.remove('${RzDbPaths.nFollowRequests}/$_uid/$from');
-          break;
-        case 'story-vote':
-          // Poll/quiz/slider votes route to the story OWNER (v4.4.0 —
-          // votes used to die on the voter's device).
-          if ('${env['ownerId'] ?? ''}' == _uid) {
-            final stickerIdx = (env['stickerIdx'] as num?)?.toInt() ?? -1;
-            if (stickerIdx >= 0) {
-              final sid = '${env['storyId'] ?? ''}';
-              final existing = RzNodeDB.I
-                      .peek('${RzDbPaths.nStories}/$_uid/$sid/stickers') as List?;
-              if (existing != null && stickerIdx < existing.length) {
-                final sticker = Map<String, dynamic>.from(
-                    existing[stickerIdx] as Map? ?? {});
-                final votes = Map<String, dynamic>.from(
-                    (sticker['votes'] as Map?)?.cast<String, dynamic>() ?? {});
-                if (env['choice'] != null) {
-                  votes[env['viewer']] = env['choice'];
-                } else if (env['slider'] != null) {
-                  votes[env['viewer']] = env['slider'];
-                }
-                sticker['votes'] = votes;
-                existing[stickerIdx] = sticker;
-                await RzNodeDB.I.put(
-                    '${RzDbPaths.nStories}/$_uid/$sid/stickers', existing);
-              }
-            }
-          }
-          break;
-        case 'live-heart':
-          // v4.4.0 — hearts land on the HOST's counter (the old `.sv`
-          // increment wrote a corrupt literal map into the local DB).
-          final liveId = '${env['liveId'] ?? ''}';
-          if (liveId.isNotEmpty) {
-            await RzNodeDB.I.increment(
-                '${RzDbPaths.nLives}/$liveId/totalHearts', 1);
-            await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/updatedAt',
-                DateTime.now().millisecondsSinceEpoch);
-          }
-          break;
-        case 'live-gift':
-          // v4.4.0 — the gift economy crosses devices: coins credit the
-          // HOST's session node (the host device owns its wallet math).
-          final gliveId = '${env['liveId'] ?? ''}';
-          if (gliveId.isNotEmpty) {
-            final coins = (env['coins'] as num?)?.toInt() ?? 0;
-            await RzNodeDB.I.increment(
-                '${RzDbPaths.nLives}/$gliveId/giftEarnings', coins);
-            await RzNodeDB.I.increment(
-                '${RzDbPaths.nLives}/$gliveId/totalHearts', 5);
-            await RzNodeDB.I.put('${RzDbPaths.nLives}/$gliveId/updatedAt',
-                DateTime.now().millisecondsSinceEpoch);
-          }
-          break;
-        case 'live-ctl':
-          await _onLiveControl(env, from);
-          break;
-        case 'room-ctl':
-          await _onRoomControl(env, from);
-          break;
-        case 'typing':
-          // Routed typing signal — surfaces through the typing stream.
-          if (from != _uid) {
-            final chatId = '${env['chatId'] ?? ''}';
-            if (chatId.isNotEmpty) {
-              RzTypingRegistry.I.note(chatId, from);
-            }
-          }
-          break;
-        case 'chat-meta':
-          // v4.4.0 — GROUP identity finally travels: name/photo/owner/
-          // admins/members ride a routed envelope so a group created on
-          // device A renders as a real group on every member's device.
-          await _onChatMeta(env, from);
-          break;
-        case 'chat-ctl':
-          await _onChatControl(env, from);
-          break;
-        case 'collab':
-          // v4.4.0 — REAL reel collab invites (acceptance flow included).
-          if ('${env['act'] ?? ''}' == 'invite') {
-            await _deliverNotification({
-              'kind': 'collabInvite',
-              'fromName': env['fromName'],
-              'from': from,
-              'targetId': env['postId'],
-              'preview': env['preview'],
-            }, from);
-          }
-          break;
-        case 'live-audio':
-          // v4.4.0 — LIVE has a real voice track now (1s AAC segments from
-          // the host mic, same transport as calls/rooms).
-          await RzNodeDB.I.put(
-              '${RzDbPaths.nLiveAudio}/${env['liveId']}/${env['seq']}',
-              {'b64': env['b64'], 'ts': env['ts']});
-          break;
-      }
-    } catch (e) {
-      dbgCloud('deliver $t: $e');
-    }
-  }
-
-  Future<void> _deliverChatMessage(
-      Map<String, dynamic> env, String from) async {
-    final me = _uid;
-    if (me == null) return;
-    final chatId = '${env['chatId'] ?? ''}';
-    final mid = '${env['mid'] ?? ''}';
-    if (chatId.isEmpty || mid.isEmpty) return;
-    var members = <String>[
-      for (final m in (env['members'] as List? ?? [])) '$m'
-    ];
-    if (!members.contains(me)) members = [...members, me];
-    if (!members.contains(from)) members = [...members, from];
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final kind = '${env['kind'] ?? 'text'}';
-    final lastPreview =
-        '${(env['text'] as String?)?.isNotEmpty == true ? (env['text'].length > 80 ? env['text'].substring(0, 80) : env['text']) : switch (kind) {'image' => '📷 Photo', 'video' => '🎬 Video', 'voice' => '🎙️ Voice message', 'share' => '↩️ Shared post', 'call' => '📞 Call', _ => 'New message'}}';
-    await RzNodeDB.I.patch({
-      '${RzDbPaths.nChats}/$chatId/msgs/$mid': {
-        'from': from,
-        'kind': kind,
-        'text': env['text'] ?? '',
-        'media': env['media'],
-        'voiceSecs': (env['voiceSecs'] as num?)?.toInt() ?? 0,
-        'replyToId': env['replyToId'],
-        'disappear': env['disappear'],
-        'ts': (env['ts'] as num?)?.toInt() ?? now,
-      },
-      '${RzDbPaths.nChats}/$chatId/meta/members': {
-        for (final m in members) m: true,
-      },
-      '${RzDbPaths.nChats}/$chatId/meta/lastMsg': lastPreview,
-      '${RzDbPaths.nChats}/$chatId/meta/lastTs':
-          (env['ts'] as num?)?.toInt() ?? now,
-      '${RzDbPaths.nUserChats}/$me/$chatId': {'lastTs': now},
-    });
-    if ((env['kind'] ?? 'text') == 'share' && env['media'] != null) {
-      await _fetchSharedMediaChunks('${env['media']}');
-    }
-    // v4.4.0 FIX: incoming messages never produced a notification — the
-    // message type existed but nothing generated it. Every delivered DM
-    // now raises one (the chat list + notification centre light up).
-    if (env['kind'] != 'call') {
-      await _deliverNotification({
-        'kind': 'message',
-        'from': from,
-        'fromName': env['fromName'],
-        'targetId': chatId,
-        'preview': lastPreview,
-      }, from);
-    }
-  }
-
-  /// When a peer shares a reel/post card, make sure we hold its chunks.
-  Future<void> _fetchSharedMediaChunks(String media) async {
-    final id = media.split('|').first;
-    if (id.startsWith('reel:')) _requestMedia('r_${id.substring(5)}');
-    if (id.startsWith('post:')) _requestMedia('p_${id.substring(5)}');
-  }
-
-  void _requestMedia(String postId) {
-    final p = RzNodeDB.I.peek('${RzDbPaths.nPosts}/$postId');
-    if (p is! Map) return;
-    for (final m in (p['media'] as List? ?? [])) {
-      if (m is Map && '${m['src']}'.startsWith('vault://')) {
-        final man = RzNodeDB.I
-            .peek('${RzDbPaths.nVaultManifests}/${m['src'].substring(8)}');
-        if (man is Map) unawaited(RzMesh.I.fetchMissingChunks(man));
-      }
-    }
-  }
-
-  // ── v4.4.0 LIVE / ROOM / CHAT CONTROL PLANES ─────────────────────────
-  /// Real live-room control: viewers JOIN/LEAVE (real viewer roster),
-  /// guests are invited/accepted, hosts moderate. All state lands on the
-  /// HOST's session node, which the gossip cycle then replicates.
-  Future<void> _onLiveControl(Map<String, dynamic> env, String from) async {
-    final liveId = '${env['liveId'] ?? ''}';
-    if (liveId.isEmpty) return;
-    final session = RzNodeDB.I.peek('${RzDbPaths.nLives}/$liveId') as Map?;
-    if (session == null) return; // live already ended
-    final act = '${env['act'] ?? ''}';
-    final now = DateTime.now().millisecondsSinceEpoch;
-    switch (act) {
-      case 'join':
-        // Only the HOST's copy is authoritative — ignore echo.
-        if ('${session['hostId'] ?? ''}' != _uid) return;
-        await RzNodeDB.I.put(
-            '${RzDbPaths.nLives}/$liveId/viewers/$from', {
-          'name': env['name'],
-          'handle': env['handle'],
-          'ts': now,
-        });
-        break;
-      case 'leave':
-        if ('${session['hostId'] ?? ''}' != _uid) return;
-        await RzNodeDB.I.remove('${RzDbPaths.nLives}/$liveId/viewers/$from');
-        break;
-      case 'guest-invite':
-        // Host → invitee: surface as a notification with Accept action.
-        if ('${session['hostId'] ?? ''}' == _uid) return;
-        await _deliverNotification({
-          'kind': 'liveGuestInvite',
-          'fromName': env['fromName'],
-          'from': from,
-          'targetId': liveId,
-          'preview': 'You are invited to join this live as a guest',
-        }, from);
-        break;
-      case 'guest-accept':
-        if ('${session['hostId'] ?? ''}' != _uid) return;
-        await RzNodeDB.I.put(
-            '${RzDbPaths.nLives}/$liveId/guests/$from', {
-          'name': env['name'],
-          'handle': env['handle'],
-          'ts': now,
-        });
-        break;
-      case 'guest-decline':
-        if ('${session['hostId'] ?? ''}' != _uid) return;
-        await RzNodeDB.I.remove('${RzDbPaths.nLives}/$liveId/guests/$from');
-        break;
-      case 'kick':
-        // Host removes a viewer: they see 'removed' and stop writing.
-        if ('${session['hostId'] ?? ''}' != _uid) return;
-        final target = '${env['target'] ?? ''}';
-        await RzNodeDB.I.remove('${RzDbPaths.nLives}/$liveId/viewers/$target');
-        await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/blocked/$target', true);
-        break;
-      case 'ping-viewers':
-        // A viewer checking in — refresh their roster entry.
-        if ('${session['hostId'] ?? ''}' != _uid) return;
-        final v = RzNodeDB.I.peek('${RzDbPaths.nLives}/$liveId/viewers/$from');
-        if (v is Map) {
-          await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/viewers/$from/ts',
-              now);
-        }
-        break;
-    }
-    await RzNodeDB.I.put('${RzDbPaths.nLives}/$liveId/updatedAt', now);
-  }
 
   /// Audio-room control: raise hand / promote to speaker / enforce stage.
   Future<void> _onRoomControl(Map<String, dynamic> env, String from) async {
@@ -2144,153 +1703,7 @@ class RzSync {
   }
 
   /// Group identity broadcast (create/rename/photo/members/admins).
-  Future<void> _onChatMeta(Map<String, dynamic> env, String from) async {
-    final me = _uid;
-    if (me == null) return;
-    final chatId = '${env['chatId'] ?? ''}';
-    if (chatId.isEmpty) return;
-    final members = <String>[
-      for (final m in (env['members'] as List? ?? [])) '$m'
-    ];
-    if (!members.contains(me)) return; // only members receive group meta
-    final meta = (env['meta'] as Map?) ?? {};
-    await RzNodeDB.I.patch({
-      '${RzDbPaths.nChats}/$chatId/meta/type':
-          meta['type'] ?? 'group',
-      '${RzDbPaths.nChats}/$chatId/meta/name': meta['name'] ?? '',
-      '${RzDbPaths.nChats}/$chatId/meta/owner': meta['owner'] ?? from,
-      '${RzDbPaths.nChats}/$chatId/meta/admins':
-          meta['admins'] ?? {from: true},
-      '${RzDbPaths.nChats}/$chatId/meta/members': {
-        for (final m in members) m: true,
-      },
-      if (meta['photo'] != null)
-        '${RzDbPaths.nChats}/$chatId/meta/photo': meta['photo'],
-      '${RzDbPaths.nUserChats}/$me/$chatId': {'lastTs': meta['ts'] ?? 0},
-    });
-  }
 
-  /// Chat control plane: unsend/edit/react/read/pin/membership — actions
-  /// that used to be one-sided lies now apply on EVERY member's device.
-  Future<void> _onChatControl(Map<String, dynamic> env, String from) async {
-    final me = _uid;
-    if (me == null) return;
-    final chatId = '${env['chatId'] ?? ''}';
-    final act = '${env['act'] ?? ''}';
-    if (chatId.isEmpty || act.isEmpty) return;
-    final meta = RzNodeDB.I.peek('${RzDbPaths.nChats}/$chatId/meta') as Map?;
-    final members = (meta?['members'] as Map?)?.keys.map((e) => '$e').toSet() ??
-        <String>{};
-    if (members.isNotEmpty && !members.contains(me) && me != from) return;
-    final mid = '${env['mid'] ?? ''}';
-    switch (act) {
-      case 'unsend':
-        if (mid.isNotEmpty) {
-          await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/msgs/$mid');
-          await RzNodeDB.I.put('${RzDbPaths.nChats}/$chatId/meta/lastMsg',
-              'message unsent');
-        }
-        break;
-      case 'edit':
-        if (mid.isNotEmpty) {
-          await RzNodeDB.I.patch({
-            '${RzDbPaths.nChats}/$chatId/msgs/$mid/text': env['text'] ?? '',
-            '${RzDbPaths.nChats}/$chatId/msgs/$mid/edited': true,
-          });
-        }
-        break;
-      case 'react':
-        if (mid.isNotEmpty) {
-          final uid = '${env['reactor'] ?? from}';
-          final emoji = env['emoji'];
-          await RzNodeDB.I.put(
-              '${RzDbPaths.nChats}/$chatId/msgs/$mid/reactions/$uid',
-              emoji);
-        }
-        break;
-      case 'read':
-        // Real read receipt: sender's ticks turn blue per chat.
-        await RzNodeDB.I.put(
-            '${RzDbPaths.nChats}/$chatId/reads/$from',
-            DateTime.now().millisecondsSinceEpoch);
-        break;
-      case 'pin':
-        await RzNodeDB.I.put(
-            '${RzDbPaths.nChats}/$chatId/meta/pinnedBy/$from', mid);
-        break;
-      case 'unpin':
-        await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/meta/pinnedBy/$from');
-        break;
-      case 'add-member':
-        final target = '${env['target'] ?? ''}';
-        if (target.isNotEmpty) {
-          await RzNodeDB.I.put('${RzDbPaths.nChats}/$chatId/meta/members/$target', true);
-          await RzNodeDB.I.put('${RzDbPaths.nUserChats}/$target/$chatId',
-              {'lastTs': DateTime.now().millisecondsSinceEpoch});
-          // Tell the new member about the group so their device pulls it.
-          final full = RzNodeDB.I.peek('${RzDbPaths.nChats}/$chatId/meta') as Map?;
-          if (full != null) {
-            unawaited(RzMesh.I.sendTo(target, {
-              't': 'chat-meta',
-              'chatId': chatId,
-              'members': members.union({target}).toList(),
-              'meta': {
-                'type': full['type'],
-                'name': full['name'],
-                'owner': full['owner'],
-                'admins': full['admins'],
-                'photo': full['photo'],
-              },
-            }));
-          }
-        }
-        break;
-      case 'remove-member':
-        final target = '${env['target'] ?? ''}';
-        if (target.isNotEmpty) {
-          await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/meta/members/$target');
-          await RzNodeDB.I.remove('${RzDbPaths.nUserChats}/$target/$chatId');
-          unawaited(RzMesh.I.sendTo(target, {
-            't': 'chat-ctl',
-            'chatId': chatId,
-            'act': 'removed',
-          }));
-        }
-        break;
-      case 'removed':
-        // I was removed from the group — drop the room locally.
-        await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId');
-        await RzNodeDB.I.remove('${RzDbPaths.nUserChats}/$me/$chatId');
-        break;
-      case 'leave':
-        // A member left: drop them from the shared member set.
-        await RzNodeDB.I.remove('${RzDbPaths.nChats}/$chatId/meta/members/$from');
-        await RzNodeDB.I.put('${RzDbPaths.nChats}/$chatId/meta/left/$from', true);
-        break;
-    }
-  }
-
-  Future<void> _deliverNotification(
-      Map<String, dynamic> env, String from) async {
-    final me = _uid;
-    if (me == null) return;
-    final kind = '${env['kind'] ?? 'like'}';
-    // v4.4.0: quiet hours are ENFORCED at intake — alerts arriving inside
-    // the sleep window are delivered silently (already read, no badge).
-    // The old toggle changed nothing: presence and beacons kept buzzing.
-    final silent = await RzWellnessGate.quietHoursActive();
-    await RzNodeDB.I.put(
-        '${RzDbPaths.nNotifications}/$me/cn_${DateTime.now().millisecondsSinceEpoch}_${from.length >= 4 ? from.substring(0, 4) : from}_${env['id'] ?? ''}',
-        {
-          'type': kind,
-          'from': from,
-          'fromName': env['fromName'],
-          'targetId': env['targetId'],
-          'preview': env['preview'],
-          'ts': DateTime.now().millisecondsSinceEpoch,
-          'read': silent,
-        });
-  }
 
   // ───────────────────────────── CHUNK VAULT BRIDGE ──
   Future<String?> _vaultPublish(String path, String mime) =>

@@ -104,34 +104,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     String answer;
     if (t.contains('call')) {
       answer =
-          'Calls go over FLAREX Direct — your 16-digit FLAREX number dials '
-          'the peer directly on the mesh. Both sides stream real audio '
-          '(and camera frames on video calls). No internet involved.';
+          'Calls are not available in this build — the old device-to-device '
+          'call engine was removed with the mesh. Chat works everywhere, '
+          'fully offline.';
     } else if (t.contains('storage') || t.contains('3gb') || t.contains('pool')) {
       answer =
-          'Every device contributes 3GB to the FLAREX STORAGE GRID. The '
-          'pool grows with every new user (3B users = 9B GB). Contents are '
-          'opaque — even you cannot inspect what your vault stores.';
+          'Your posts, reels and stories are stored right on your device '
+          'now — no quota, no top-ups, nothing auto-deletes. The old '
+          '3GB vault plan is gone (v4.8.0).';
     } else if (t.contains('story')) {
       answer =
-          'Stories publish to the whole mesh instantly and live for 24 '
-          'hours. Seen receipts, polls and reactions come back to you in '
-          'real time from every viewer.';
+          'Stories live on your device for 24 hours. Seen receipts, polls '
+          'and reactions stay on the phone that created them.';
     } else if (t.contains('number') || t.contains('16')) {
       answer =
-          'Your 16-digit FLAREX Number is your permanent address on the '
-          'network — like a phone number for calls, video, text and voice '
-          'messages. Find it any time in Settings.';
+          'Your 16-digit FLAREX Number is your permanent account address — '
+          'it identifies you on this device and keeps your profile, chats '
+          'and content together. Find it any time in Settings.';
     } else if (t.contains('offline') || t.contains('internet')) {
       answer =
-          'FLAREX KING never needs the internet — it runs on FLAREX '
-          'Direct, an independent device-to-device network that is faster '
-          'and stronger than going through towers.';
+          'FLAREX KING runs fully offline — everything lives on your '
+          'device. No servers, no sign-in pings, no network needed.';
     } else {
       answer =
-          'I can help with calls, chat, reels, stories, live, sports, the '
-          'storage pool and your FLAREX Number. For account or billing '
-          'issues, use the email rows in Help & Support.';
+          'I can help with chat, reels, stories, live, sports and your '
+          'FLAREX Number. For account or billing issues, use the email '
+          'rows in Help & Support.';
     }
     Future.delayed(const Duration(milliseconds: 600), () {
       if (!mounted) return;
@@ -307,10 +305,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final other = conv.isGroup
         ? null
         : ref.watch(userByIdProvider(conv.participantIds.first));
-    // Voice/video call peer — 1:1 → the other person; group → any member.
-    final callPeer = other?.id ??
-        conv.participantIds.firstWhere((p) => p != me.id,
-            orElse: () => conv.participantIds.first);
 
     final pinned = conv.messages.where((m) => m.pinned).toList();
 
@@ -373,18 +367,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ),
             ),
-            if (callPeer.isNotEmpty) ...[
-              IconButton(
-                icon: const Icon(Icons.call_outlined, size: 23),
-                tooltip: 'Voice call',
-                onPressed: () => context.push('/call/$callPeer'),
-              ),
-              IconButton(
-                icon: const Icon(Icons.videocam_outlined, size: 25),
-                tooltip: 'Video call',
-                onPressed: () => context.push('/call/$callPeer?video=1'),
-              ),
-            ],
           ],
         ),
         actions: [

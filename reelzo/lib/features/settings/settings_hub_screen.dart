@@ -69,13 +69,6 @@ class SettingsHubScreen extends ConsumerWidget {
           ),
           const Divider(color: RzColors.stroke),
 
-          _Group('FLAREX NET'),
-          _NavTile(
-              icon: Icons.hub_outlined,
-              label: 'FLAREX NET — mesh, vault & router',
-              sub: '16-digit address · peers · 3GB vault · AI routing',
-              onTap: () => context.push('/net')),
-
           _Group('Account settings'),
           _NavTile(
               icon: Icons.person_outline_rounded,
@@ -272,7 +265,7 @@ class SettingsHubScreen extends ConsumerWidget {
                 },
                 title: const Text('Data saver'),
                 subtitle: const Text(
-                    'Lower-resolution media transfers across FLAREX NET'),
+                    'Lower-resolution media transfers on this device'),
               ),
               SwitchListTile(
                 value: settings.highQualityUploads,

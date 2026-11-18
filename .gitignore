@@ -52,3 +52,21 @@ prompt
 server.log
 # Skills directory
 /skills/
+
+# GitHub privacy scrub (2026-11-19): NEVER push secrets/binaries/junk
+# Signing keystores — crown jewels, cert SHA-256 95413b3e…67 must stay private
+*.keystore
+*.jks
+*.p12
+*.env.bak
+env.bak
+# APK / build artifacts (rebuildable from source; big blobs)
+*.apk
+*.idsig
+# Sandbox runtime junk
+/workdir/
+/tool-results/
+/upload/
+/db/
+mini-services/
+examples/

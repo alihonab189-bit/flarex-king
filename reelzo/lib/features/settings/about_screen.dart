@@ -5,7 +5,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/reelzo_theme.dart';
-import '../../core/utils/rz_razorpay.dart';
 import '../../core/utils/rz_upi.dart';
 import '../../widgets/common.dart';
 import '../../core/router/app_router.dart';
@@ -112,7 +111,7 @@ class AboutScreen extends StatelessWidget {
           _Row(label: 'Package', value: 'com.reelzo.reelzo'),
           _Row(label: 'Min Android', value: '7.0 (API 24)'),
           _Row(label: 'Target SDK', value: '36'),
-          _Row(label: 'Mode', value: 'FLAREX NET — offline mesh'),
+          _Row(label: 'Mode', value: 'FLAREX — local-first, no mesh'),
           const SectionHeader(title: 'Community'),
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -144,12 +143,12 @@ class AboutScreen extends StatelessWidget {
   }
 }
 
-/// v4.6.4/v4.6.5 — the Version row IS the owner gate: five taps within
-/// two minutes opens the Owner Setup sheet (merchant UPI payee for the
-/// ₹60 storage top-up + the Razorpay gateway keys — Key ID, optional Key
-/// Secret for signature verification). Invisible to normal users — the
-/// row just looks like build info. No PIN needed: the phone itself is
-/// the owner's key.
+/// v4.6.4 — the Version row IS the owner gate: five taps within
+/// two minutes opens the Owner Setup sheet (merchant UPI payee for
+/// subscription and tip payments). v4.8.0 — the Razorpay gateway and the
+/// ₹60 storage top-up it served are REMOVED with the 3GB vault silo.
+/// Invisible to normal users — the row just looks like build info. No
+/// PIN needed: the phone itself is the owner's key.
 class _OwnerVersionRow extends StatefulWidget {
   final String version;
   const _OwnerVersionRow({required this.version});
@@ -177,12 +176,8 @@ class _OwnerVersionRowState extends State<_OwnerVersionRow> {
 
   Future<void> _openOwnerSetup(BuildContext context) async {
     final payee = await RzUpi.merchantPayee();
-    final rzKey = await RzRazorpay.keyId();
-    final rzSecret = await RzRazorpay.secret();
     if (!context.mounted) return;
     final ctl = TextEditingController(text: payee);
-    final keyCtl = TextEditingController(text: rzKey);
-    final secretCtl = TextEditingController(text: rzSecret);
     var error = '';
     await showModalBottomSheet(
       context: context,
@@ -216,9 +211,9 @@ class _OwnerVersionRowState extends State<_OwnerVersionRow> {
                 ]),
                 const SizedBox(height: 6),
                 const Text(
-                  'Merchant UPI payee — every ₹60 storage top-up and plan '
-                  'payment lands in THIS UPI ID. Double-check the handle: '
-                  'money sent to a wrong VPA cannot be recalled by the app.',
+                  'Merchant UPI payee — subscription and tip payments land '
+                  'in THIS UPI ID. Double-check the handle: money sent to a '
+                  'wrong VPA cannot be recalled by the app.',
                   style: TextStyle(
                       fontSize: 11.5,
                       color: RzColors.textSecondary,
@@ -241,50 +236,6 @@ class _OwnerVersionRowState extends State<_OwnerVersionRow> {
                   },
                 ),
                 const Divider(height: 28, color: RzColors.textTertiary),
-                const Text('RAZORPAY GATEWAY',
-                    style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.8,
-                        color: RzColors.textSecondary)),
-                const SizedBox(height: 6),
-                const Text(
-                  'In-app checkout (cards · UPI · wallets · netbanking). '
-                  'Paste your Key ID from the Razorpay dashboard. The Key '
-                  'Secret is optional — with it every payment signature is '
-                  'verified on-device; without it receipts record '
-                  '"client_confirmed". The secret never leaves this phone.',
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      color: RzColors.textSecondary,
-                      height: 1.5),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: keyCtl,
-                  autocorrect: false,
-                  keyboardType: TextInputType.visiblePassword,
-                  style: const TextStyle(
-                      color: RzColors.textPrimary, fontSize: 15),
-                  decoration: const InputDecoration(
-                    hintText: 'rzp_live_XXXXXXXXXXXX',
-                    labelText: 'Key ID',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: secretCtl,
-                  autocorrect: false,
-                  obscureText: true,
-                  keyboardType: TextInputType.visiblePassword,
-                  style: const TextStyle(
-                      color: RzColors.textPrimary, fontSize: 15),
-                  decoration: const InputDecoration(
-                    hintText: 'optional — for signature verification',
-                    labelText: 'Key Secret (optional)',
-                  ),
-                ),
-                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
@@ -294,15 +245,7 @@ class _OwnerVersionRowState extends State<_OwnerVersionRow> {
                     onPressed: () async {
                       try {
                         await RzUpi.setMerchantPayee(ctl.text);
-                        final k = keyCtl.text.trim();
-                        if (k.isNotEmpty) {
-                          await RzRazorpay.setKeys(
-                              keyId: k, secret: secretCtl.text);
-                        }
                       } on RzUpiException catch (e) {
-                        setSheet(() => error = e.message);
-                        return;
-                      } on RzRazorpayException catch (e) {
                         setSheet(() => error = e.message);
                         return;
                       }
@@ -323,23 +266,6 @@ class _OwnerVersionRowState extends State<_OwnerVersionRow> {
                         if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                       },
                       child: const Text('Remove payee (payments refuse again)',
-                          style: TextStyle(
-                              color: RzColors.textTertiary,
-                              fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ],
-                if (rzKey.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  SizedBox(
-                    width: double.infinity,
-                    child: TextButton(
-                      onPressed: () async {
-                        await RzRazorpay.clearKeys();
-                        if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                      },
-                      child: const Text(
-                          'Remove Razorpay keys (top-ups fall back to UPI)',
                           style: TextStyle(
                               color: RzColors.textTertiary,
                               fontWeight: FontWeight.w700)),
